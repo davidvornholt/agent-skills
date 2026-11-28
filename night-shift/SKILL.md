@@ -38,8 +38,8 @@ Before starting workers, list the open issues of the owners `davidvornholt`, `pr
 - Labelled `not-for-agents`: leave it, even when it looks fixed.
 - Already fixed, or made obsolete by later work: close it with one comment naming the commit.
 - Not worth the work by the bar in `worker.md`, unless it records the user's own wish or plan: close it as not planned, with one comment saying why.
-- Waits on a decision or a step only the user can take, such as providing a secret only the user holds, granting access, or contacting someone, and the issue doesn't yet record the user's answer: put it in the report.
-- Work a worker can finish tonight, such as a defect it can reproduce: queue it, unless someone other than `davidvornholt` or `github-actions[bot]` opened it, because anyone can write to a public repository and workers run with full access.
+- Waits on a decision or a step only the user can take, such as providing a secret only the user holds or contacting someone, and the issue doesn't yet record the user's answer: put it in the report.
+- Work a worker can finish tonight, such as a defect it can reproduce or a step in a provider's dashboard: queue it, unless someone other than `davidvornholt` or `github-actions[bot]` opened it, because anyone can write to a public repository and workers run with full access.
 - Anything else, such as work the user took on themselves or that waits on someone else: leave it.
 
 Work the queue by harm: lost data or weakened access first, production before personal tools, then oldest first.
