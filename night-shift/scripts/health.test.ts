@@ -53,36 +53,36 @@ const run = async (url: string, status: string, curlExit = "0") => {
 test("exits 0 and prints one line per endpoint plus the version when all are healthy", async () => {
   const { lines, exitCode } = await run("", "200");
   expect(exitCode).toBe(0);
-  expect(lines).toHaveLength(13);
-  expect(lines.slice(0, 12).every((line) => line.startsWith("200 https://"))).toBe(true);
-  expect(lines[12]).toBe("immich version: 2.4.1");
+  expect(lines).toHaveLength(12);
+  expect(lines.slice(0, 11).every((line) => line.startsWith("200 https://"))).toBe(true);
+  expect(lines[11]).toBe("immich version: 2.4.1");
 });
 
 test("exits 1 after the full report when one endpoint returns 503", async () => {
   const { lines, exitCode } = await run(BROKEN_URL, "503");
   expect(exitCode).toBe(1);
-  expect(lines).toHaveLength(13);
+  expect(lines).toHaveLength(12);
   expect(lines).toContain(`503 ${BROKEN_URL}`);
-  expect(lines.filter((line) => line.startsWith("200 "))).toHaveLength(11);
+  expect(lines.filter((line) => line.startsWith("200 "))).toHaveLength(10);
 });
 
 test("exits 1 and reports 000 when an endpoint cannot be reached", async () => {
   const { lines, exitCode } = await run(BROKEN_URL, "000");
   expect(exitCode).toBe(1);
   expect(lines).toContain(`000 ${BROKEN_URL}`);
-  expect(lines).toHaveLength(13);
+  expect(lines).toHaveLength(12);
 });
 
 test("exits 1 when only the version request fails", async () => {
   const { lines, exitCode } = await run(VERSION_URL, "200");
   expect(exitCode).toBe(1);
-  expect(lines.slice(0, 12).every((line) => line.startsWith("200 "))).toBe(true);
-  expect(lines[12]).toBe("immich version:");
+  expect(lines.slice(0, 11).every((line) => line.startsWith("200 "))).toBe(true);
+  expect(lines[11]).toBe("immich version:");
 });
 
 test("exits 1 when an endpoint answers 200 but the transfer then fails", async () => {
   const { lines, exitCode } = await run(BROKEN_URL, "200", "28");
   expect(exitCode).toBe(1);
-  expect(lines).toHaveLength(13);
+  expect(lines).toHaveLength(12);
   expect(lines).toContain(`200 ${BROKEN_URL}`);
 });

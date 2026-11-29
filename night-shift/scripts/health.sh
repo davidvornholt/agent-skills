@@ -9,7 +9,6 @@ for url in \
   https://rota.vornholt.online/api/healthz \
   https://papersync.vornholt.online/api/health \
   https://wordhold.vornholt.online/api/health \
-  https://fact-trainer.vornholt.online/ \
   https://app.prosabridge.com/health \
   https://addin.prosabridge.com/health \
   https://fes-kirchheim.de/ \
