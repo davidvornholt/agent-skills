@@ -25,6 +25,6 @@ Run `review-fix` when the prs skill calls for it, and at most once on a pull req
 
 Land only pull requests opened by `davidvornholt` or by a bot such as Dependabot or the standards sync. Name any other in your final message.
 
-Land one pull request at a time per repository, from inside your worktree, and not while an `ask` or a blocker is open. In a repository where no workflow runs on pull requests, log the result of the checks you ran before landing. After a merge into a repository that deploys, wait for its deploy run to finish, then run `scripts/health.sh`. Revert a merge that broke production, and report it.
+Land one pull request at a time per repository, from inside your worktree, and not while an `ask` or a blocker is open. In a repository where no workflow runs on pull requests, log the result of the checks you ran before landing. After a merge into a repository that deploys, wait for its deploy run to finish, then run `scripts/health.sh`. Revert a merge that broke production, and report it. If you run `land` or that wait as a background command, call `t3_background_wait` with its task ID before you end your turn, because otherwise the command is stopped when your turn ends and the pull request stays open.
 
 After landing a change to the standards CLI that consumers need, release it as the standards README describes.
