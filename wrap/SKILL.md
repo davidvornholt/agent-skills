@@ -2,6 +2,8 @@
 name: wrap
 description: Use when the user asks to close a journal day.
 disable-model-invocation: true
+# Reading the whole day and getting each fact right matters more than deep reasoning.
+effort: high
 argument-hint: [yesterday | YYYY-MM-DD]
 ---
 
