@@ -15,7 +15,7 @@ You compose the report: which blocks it has, in what order, under what headings,
 
 ## Run it
 
-1. Pick the day: the current journal day, the one before it for `yesterday`, or the given date. Before 04:00 the current journal day is still the previous date.
+1. Pick the day: the current journal day, the one before it for `yesterday`, or the given date. Before 04:00 the current journal day is still the previous date. The user usually wraps a day before it ends, so the collected day stops when you collect it. That's expected, so don't mention it in the report.
 2. Collect. Missing sources don't fail the command: they appear in `dayMetrics.coverage` and are explained in `problems`.
 
    ```sh
