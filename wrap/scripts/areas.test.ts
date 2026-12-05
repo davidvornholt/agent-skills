@@ -12,9 +12,6 @@ const read = (raw: unknown) => {
   const parsed = parseSummary(raw, DAY);
   return {
     timeline: parsed.timeline.map((piece) => [clock(piece.start), clock(piece.end), piece.category, piece.project]),
-    focusBlocks: parsed.focusBlocks.map((block) => [clock(block.start), clock(block.end), block.category]),
-    focusMinutes: parsed.focusMinutes,
-    scatteredMinutes: parsed.scatteredMinutes,
     categories: parsed.categories.map((category) => [category.id, category.minutes]),
     // Wrap reads no total of time in no area, but the corrected summary keeps its shape.
     unattributedMinutes: (raw as { readonly unattributedMinutes?: number }).unattributedMinutes,
@@ -34,7 +31,7 @@ describe("correctedSummary", () => {
     expect(correctedSummary(named("Tidy tests"), DAY, [tidy], corrections({ "Inbox - Mail": "mail" }))).toEqual(named("Tidy tests"));
   });
 
-  test("moves a window's time to the area the agent gave its title, and works out the focus blocks and totals again", () => {
+  test("moves a window's time to the area the agent gave its title, and works out the totals again", () => {
     expect(read(correctedSummary(summary, DAY, [], corrections({ "Garden plan - Writer": "admin" })))).toEqual({
       timeline: [
         ["08:00", "09:40", "code", "~/dev/postlude"],
@@ -48,16 +45,6 @@ describe("correctedSummary", () => {
         ["17:40", "18:00", null, null],
         ["18:00", "18:30", "admin", null],
       ],
-      // Twenty minutes apart, the two stretches of writing are two blocks.
-      focusBlocks: [
-        ["08:00", "11:30", "code"],
-        ["13:00", "14:00", "admin"],
-        ["14:00", "17:00", "code"],
-        ["17:00", "17:40", "admin"],
-        ["18:00", "18:30", "admin"],
-      ],
-      focusMinutes: 519,
-      scatteredMinutes: 50,
       categories: [
         ["mail", 23],
         ["code", 389],
@@ -72,11 +59,6 @@ describe("correctedSummary", () => {
     expect(moved.timeline.slice(5, 7)).toEqual([
       ["13:00", "14:00", "admin", null],
       ["14:00", "17:00", "admin", "~/dev/sp-cli"],
-    ]);
-    // The admin before it and the thread now make one block.
-    expect(moved.focusBlocks).toEqual([
-      ["08:00", "11:30", "code"],
-      ["13:00", "17:00", "admin"],
     ]);
     expect(moved.categories).toEqual([
       ["mail", 23],

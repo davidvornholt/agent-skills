@@ -178,7 +178,6 @@ test("builds the parts and lists of a day with all sources", () => {
       split: { t3Minutes: 389, agentsAloneMinutes: 91 },
       pausedMinutes: 0,
       // The longest by its time at the computer, which leaves out the minute away within it.
-      focus: { blocks: 3, longest: { minutes: 209, start: "2026-10-29T08:00:00+01:00", end: "2026-10-29T11:30:00+01:00", area: "Code" } },
       dueToday: { count: 3, done: 1 },
       promptsByArea: [{ area: "Code", prompts: 4 }],
     },

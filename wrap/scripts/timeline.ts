@@ -6,7 +6,7 @@ import { areaWithin, type Corrections, isT3Window, NO_CORRECTIONS, threadArea } 
 import { compareText } from "./compare.ts";
 import { type DayWindow, toBerlinClock, toBerlinIso } from "./day.ts";
 import { clip, type Interval, joinGaps, subtract, totalMinutes, totalMs, union } from "./intervals.ts";
-import { type FocusBlock, parseSummary, type Summary, type TimelinePiece, type WindowPiece } from "./metrics.ts";
+import { parseSummary, type Summary, type TimelinePiece, type WindowPiece } from "./metrics.ts";
 import type { ListStatus } from "./report-inputs.ts";
 import type { Sources } from "./sources.ts";
 
@@ -52,7 +52,6 @@ export type Timeline = {
   readonly status: ListStatus;
   readonly pieces: readonly TimelinePiece[];
   readonly paused: readonly Interval[];
-  readonly focusBlocks: readonly FocusBlock[];
   readonly categoryLabels: Readonly<Record<string, string>>;
   /** The windows in front, leaving out redacted ones. */
   readonly windows: readonly ScreenWindow[];
@@ -192,12 +191,11 @@ export const buildTimeline = (window: DayWindow, sources: Sources, corrections: 
   const summary = usableSummary(window, sources);
   const threads = dayThreads(window, sources, summary, corrections);
   const mail = sentMails(window, sources);
-  if (summary === null) return { status: "missing", pieces: [], paused: [], focusBlocks: [], categoryLabels: {}, windows: [], threads, sentMail: mail };
+  if (summary === null) return { status: "missing", pieces: [], paused: [], categoryLabels: {}, windows: [], threads, sentMail: mail };
   return {
     status: summary.hosts.every((host) => host.status === "complete") ? "complete" : "partial",
     pieces: clipped(summary.timeline, day),
     paused: clip(summary.pausedIntervals, day),
-    focusBlocks: clipped(summary.focusBlocks, day),
     categoryLabels: Object.fromEntries(summary.categories.map((category) => [category.id, category.label])),
     windows: screenWindows(clipped(summary.windows, day)),
     threads,

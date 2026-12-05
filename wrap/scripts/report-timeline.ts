@@ -17,7 +17,7 @@ import {
   type TimelineMark,
   type TimelineRow,
 } from "./report-document.ts";
-import { focusRow, screenRow } from "./screen-marks.ts";
+import { screenRow } from "./screen-marks.ts";
 import { projectLabel, type TimelineThread, threadTitle, UNCATEGORISED } from "./timeline.ts";
 
 /** The threads outside the agent's lines of work drawn as rows of their own per area, those with the most prompts and then the most agent time; the rest share one row. */
@@ -245,9 +245,7 @@ export const timelineBlock = (collected: Collected, heading: string, written: Wr
     label: "Moments",
     marks: written.moments.map((moment): TimelineMark => ({ kind: "moment", at: iso(moment.at), label: label(moment.label) })),
   };
-  const day = [parts, moments, screenRow(collected.timeline, written.names, labelOf), focusRow(collected.timeline, labelOf)].filter(
-    (row): row is TimelineRow => row !== null && row.marks.length > 0,
-  );
+  const day = [parts, moments, screenRow(collected.timeline, written.names, labelOf)].filter((row): row is TimelineRow => row !== null && row.marks.length > 0);
   const groups = [{ title: "The day", rows: day }, eventGroup(collected), ...lineGroups(collected, written)]
     .filter((group) => group.rows.length > 0)
     .map((group) => ({ ...group, rows: group.rows.flatMap(fitRow) }));

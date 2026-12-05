@@ -1,6 +1,6 @@
 // The areas the day's screen time and threads go to. The activity summary's rules give each window and T3 project an area. Collect corrects them by what a window showed, and the wrapping agent may correct them further: compose collects the day again with its corrections, so the metrics, the figures and the timeline agree.
 //
-// A T3 Code window whose title names a thread, "<project> / <thread title>", goes to that thread's project and area. A thread's area is the one the agent gave it, else the one the summary gives its project. Any other window goes to the area the agent gave its exact title. The summary's focus blocks and totals are then worked out again by its own rules (focus_blocks and apportion in nix-config's bin/activity-digest), which only the areas feed into: active time stays the same.
+// A T3 Code window whose title names a thread, "<project> / <thread title>", goes to that thread's project and area. A thread's area is the one the agent gave it, else the one the summary gives its project. Any other window goes to the area the agent gave its exact title. The summary's area totals are then worked out again by its own rounding (apportion in nix-config's bin/activity-digest): active time stays the same.
 
 import { compareText } from "./compare.ts";
 import { type Interval, totalMs } from "./intervals.ts";
@@ -11,50 +11,12 @@ export type Corrections = { readonly windows: ReadonlyMap<string, string>; reado
 
 export const NO_CORRECTIONS: Corrections = { windows: new Map(), threads: new Map() };
 
-const FOCUS_MIN_MS = 25 * 60_000;
-const SWITCH_GRACE_MS = 2 * 60_000;
-
 // T3 Code's own windows, as nix-config's activity-summary.json matches them under t3Windows.
 const T3_APP = /^(com\.t3tools\.T3Code|t3code)$/i;
 const T3_TITLE = /^T3 Code( \(Beta\))?$/i;
 
 export const isT3Window = ({ app, title }: { readonly app: string | null; readonly title: string | null }): boolean =>
   T3_APP.test(app ?? "") || T3_TITLE.test(title ?? "");
-
-export type RuleBlock = Interval & { readonly category: string; readonly activeMs: number };
-
-/**
- * The summary's focus rule. A run starts at a piece of some category and extends to the next piece of that category that starts less than two minutes after the run's current end, taking in whatever lies between. It is a focus block if its active time, what it took in included, is at least 25 minutes; the scan then goes on after it, and otherwise at the next piece. Time in no category never starts a run.
- */
-export const focusBlocks = (timeline: readonly TimelinePiece[]): RuleBlock[] => {
-  const blocks: RuleBlock[] = [];
-  let index = 0;
-  while (index < timeline.length) {
-    const first = timeline[index] as TimelinePiece;
-    if (first.category === null) {
-      index += 1;
-      continue;
-    }
-    let last = index;
-    let runEnd = first.end;
-    for (let probe = index + 1; probe < timeline.length; probe += 1) {
-      const piece = timeline[probe] as TimelinePiece;
-      if (piece.start - runEnd >= SWITCH_GRACE_MS) break;
-      if (piece.category === first.category) {
-        last = probe;
-        runEnd = piece.end;
-      }
-    }
-    const activeMs = timeline.slice(index, last + 1).reduce((sum, piece) => sum + piece.end - piece.start, 0);
-    if (activeMs >= FOCUS_MIN_MS) {
-      blocks.push({ start: first.start, end: runEnd, category: first.category, activeMs });
-      index = last + 1;
-    } else {
-      index += 1;
-    }
-  }
-  return blocks;
-};
 
 /** Shares in milliseconds rounded to whole minutes that add up to total, by largest remainder, as the summary rounds its categories. */
 export const apportion = (total: number, shares: readonly number[]): number[] => {
@@ -120,7 +82,7 @@ export const threadArea = (
 ): string | null => corrections.threads.get(thread.id) ?? categories.find((category) => category.t3Projects.includes(thread.project))?.id ?? null;
 
 /**
- * The raw activity summary with its windows' time moved to the areas they showed, and its timeline, focus blocks and totals worked out again. It stays as it is when nothing moves, so the summary's own numbers stand.
+ * The raw activity summary with its windows' time moved to the areas they showed, and its timeline and area totals worked out again. It stays as it is when nothing moves, so the summary's own numbers stand.
  */
 export const correctedSummary = (
   raw: unknown,
@@ -146,8 +108,6 @@ export const correctedSummary = (
     b !== undefined && a.start === b.start && a.end === b.end && a.category === b.category && a.project === b.project;
   if (timeline.length === summary.timeline.length && timeline.every((piece, index) => same(piece, summary.timeline[index]))) return raw;
   const active = summary.activeMinutes ?? Math.round(totalMs(timeline) / 60_000);
-  const blocks = focusBlocks(timeline);
-  const focus = Math.min(Math.round(blocks.reduce((sum, block) => sum + block.activeMs, 0) / 60_000), active);
   const ids = summary.categories.map((category) => category.id);
   const byCategory = (category: string | null) =>
     timeline.filter((piece) => piece.category === category).reduce((sum, piece) => sum + piece.end - piece.start, 0);
@@ -155,9 +115,6 @@ export const correctedSummary = (
   return {
     ...(raw as Record<string, unknown>),
     timeline: timeline.map((piece) => ({ start: iso(piece.start), end: iso(piece.end), category: piece.category, project: piece.project })),
-    focusBlocks: blocks.map((block) => ({ start: iso(block.start), end: iso(block.end), category: block.category })),
-    focusMinutes: focus,
-    scatteredMinutes: active - focus,
     categories: summary.categories.map((category, index) => ({ ...category, minutes: shares[index] })),
     unattributedMinutes: shares.at(-1),
   };

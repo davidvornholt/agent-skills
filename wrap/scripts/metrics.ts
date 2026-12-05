@@ -6,7 +6,7 @@
 // - missing: the source was unreachable, and its numbers are null.
 //
 // Definitions:
-// - Activity numbers and categories are copied from the activity summary. They are null when the summary is unavailable or every host is missing. Since summary version 7 (metrics version 5) they include the time David uses the Windows VM directly at the desk, not only while it is streamed. Since summary version 8 (metrics version 6) Learning also counts more school subjects, their topics and school course pages. Since summary version 11 (metrics version 8) they leave out the time David paused the activity log. Since summary version 12 (metrics version 9) the summary files `~/dev/life` and every repository under an area, and the categories, focus and scattered minutes follow areas.ts: a T3 Code window that names a thread counts for that thread's area, and the wrapping agent may move threads and other windows to another area, after which the summary's focus rule and rounding apply again.
+// - Activity numbers and categories are copied from the activity summary. They are null when the summary is unavailable or every host is missing. Since summary version 7 (metrics version 5) they include the time David uses the Windows VM directly at the desk, not only while it is streamed. Since summary version 8 (metrics version 6) Learning also counts more school subjects, their topics and school course pages. Since summary version 11 (metrics version 8) they leave out the time David paused the activity log. Since summary version 12 (metrics version 9) the summary files `~/dev/life` and every repository under an area, and the categories follow areas.ts: a T3 Code window that names a thread counts for that thread's area, and the wrapping agent may move threads and other windows to another area, after which the summary's rounding applies again. Summary version 13 drops the focus figures, which the metrics no longer carry; every remaining definition stays as it was, so the metrics version stays 9.
 // - offComputerMinutes: all time tracked in Super Productivity on the day. Despite the name, the user tracks time at the computer there too. Only tasks without subtasks count, because a parent's tracked time is the sum of its subtasks'. SP files time under its own date keys, which follow its "start of next day" setting rather than the 04:00 journal boundary.
 // - appointmentMinutes: the union of all timed calendar events, clipped to the journal day, so overlapping events count once. All-day events, cancelled events, and meetings the account's own attendee entry declined don't count. A meeting whose answer couldn't be read is left out, and its calendar is partial.
 // - appointmentOffScreenMinutes: the part of that union outside the summary's activeIntervals and pausedIntervals, because a pause says nothing about where David was. It needs every activity host complete, because screen time on a host that wasn't fully read would count as off screen.
@@ -19,7 +19,7 @@ import { clip, type Interval, subtract, totalMinutes, union } from "./intervals.
 import type { CalendarEvent, Reading, SentMailData, Sources, SpData } from "./sources.ts";
 
 export const METRICS_VERSION = 9;
-export const SUMMARY_VERSION = 12;
+export const SUMMARY_VERSION = 13;
 
 export type CoverageStatus = "complete" | "partial" | "missing";
 export type Coverage = { readonly source: string; readonly status: CoverageStatus };
@@ -31,8 +31,6 @@ export type DayMetrics = {
   readonly activeMinutes: number | null;
   readonly firstActivityAt: string | null;
   readonly lastActivityAt: string | null;
-  readonly focusMinutes: number | null;
-  readonly scatteredMinutes: number | null;
   readonly categories: readonly Category[];
   readonly offComputerMinutes: number | null;
   readonly appointmentMinutes: number | null;
@@ -44,7 +42,6 @@ export type DayMetrics = {
 
 /** A stretch of the summary's timeline in which the category and the T3 project stay the same; null where the time has none. */
 export type TimelinePiece = Interval & { readonly category: string | null; readonly project: string | null };
-export type FocusBlock = Interval & { readonly category: string };
 /** A category with the T3 projects the summary files under it, spelled as the timeline's projects are. */
 export type SummaryCategory = Category & { readonly t3Projects: readonly string[] };
 /** A stretch in which the same window was in front: its app id, or the Windows guest's executable, and its title. Either is null when the log has none, and "<redacted>" when an exclude pattern matches. */
@@ -55,8 +52,6 @@ export type Summary = {
   readonly activeMinutes: number | null;
   readonly firstActivityAt: string | null;
   readonly lastActivityAt: string | null;
-  readonly focusMinutes: number | null;
-  readonly scatteredMinutes: number | null;
   readonly categories: readonly SummaryCategory[];
   readonly activeIntervals: readonly Interval[] | null;
   /** The time the user paused the activity log on every host, which has no screen time. */
@@ -64,7 +59,6 @@ export type Summary = {
   readonly timeline: readonly TimelinePiece[];
   /** The windows in front, with their titles; the report's timeline cards name the titles of the user's own windows. */
   readonly windows: readonly WindowPiece[];
-  readonly focusBlocks: readonly FocusBlock[];
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -135,23 +129,16 @@ export const parseSummary = (raw: unknown, day: string): Summary => {
     app: textOrNull(entry.app, `${path}.app`),
     title: textOrNull(entry.title, `${path}.title`),
   }));
-  const focusBlocks = intervals(raw.focusBlocks, "focusBlocks", (entry, path) => {
-    if (typeof entry.category !== "string") throw new Error(`${path}.category is not text`);
-    return { category: entry.category };
-  });
   return {
     hosts,
     activeMinutes: minutesOrNull(raw.activeMinutes, "activeMinutes"),
     firstActivityAt: instantOrNull(raw.firstActivityAt, "firstActivityAt"),
     lastActivityAt: instantOrNull(raw.lastActivityAt, "lastActivityAt"),
-    focusMinutes: minutesOrNull(raw.focusMinutes, "focusMinutes"),
-    scatteredMinutes: minutesOrNull(raw.scatteredMinutes, "scatteredMinutes"),
     categories,
     activeIntervals,
     pausedIntervals,
     timeline,
     windows,
-    focusBlocks,
   };
 };
 
@@ -295,8 +282,6 @@ export const computeDayMetrics = (window: DayWindow, sources: Sources): Computed
     activeMinutes: summary?.activeMinutes ?? null,
     firstActivityAt: summary?.firstActivityAt ?? null,
     lastActivityAt: summary?.lastActivityAt ?? null,
-    focusMinutes: summary?.focusMinutes ?? null,
-    scatteredMinutes: summary?.scatteredMinutes ?? null,
     // Postlude stores only the minutes per category, not which projects the user files under it.
     categories: (summary?.categories ?? [])
       .map(({ id, label, minutes }) => ({ id, label, minutes }))

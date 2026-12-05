@@ -24,7 +24,6 @@ const timeline = (pieces: Timeline["pieces"]): Timeline => ({
   status: "complete",
   pieces,
   paused: [],
-  focusBlocks: [],
   categoryLabels: { code: "Code" },
   windows: [],
   threads: { status: "complete", items: [] },
@@ -254,7 +253,7 @@ describe("buildTimeline", () => {
 
   test("is missing without a usable summary, but keeps the threads", () => {
     const built = buildTimeline(WINDOW, { ...sources, summary: { ok: true, value: { ...summary, summaryVersion: 8 } } });
-    expect(built).toMatchObject({ status: "missing", pieces: [], focusBlocks: [] });
+    expect(built).toMatchObject({ status: "missing", pieces: [] });
     // Without the summary's categories no thread has an area.
     expect(built.threads.items.map((thread) => thread.category)).toEqual([null, null, null, null, null]);
     expect(buildTimeline(WINDOW, { ...sources, t3: { ok: false, error: "unreachable" } }).threads).toEqual({ status: "missing", items: [] });
