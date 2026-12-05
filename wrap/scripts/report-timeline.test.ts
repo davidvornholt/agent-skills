@@ -489,6 +489,18 @@ describe("timelineBlock", () => {
       },
       { kind: "run", start: "2026-10-29T09:20:00+01:00", end: "2026-10-29T09:25:00+01:00" },
     ]);
+    // A thread that only got a prompt puts its pull request on no run, but the row of pull requests still has it.
+    const prompted = [
+      thread({ id: "a", title: "A", prompts: [{ at: at("2026-10-29T09:05:00+01:00"), fromPhone: false }], pullRequests: [landed] }),
+      thread({ id: "b", title: "B", runs: [{ start: at("2026-10-29T09:20:00+01:00"), end: at("2026-10-29T09:25:00+01:00") }] }),
+    ];
+    const unrun = timelineBlock(
+      withTimeline({ ...bare, threads: { status: "complete", items: prompted } }, { ...quiet, landedPrs: collected.reportInputs.landedPrs }),
+      "Timeline",
+      written({ lines: [{ name: "Both", area: "code", threads: ["a", "b"] }] }),
+    );
+    expect(marksOf(unrun, "run")).toEqual([{ kind: "run", start: "2026-10-29T09:20:00+01:00", end: "2026-10-29T09:25:00+01:00" }]);
+    expect(row(unrun, "Pull requests").marks).toHaveLength(2);
   });
 
   test("marks the agent's moments in their own row of the day, after the parts", () => {
