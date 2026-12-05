@@ -97,11 +97,20 @@ const reassigned = (pieces: readonly TimelinePiece[], windows: readonly (WindowP
 
 const iso = (ms: number): string => new Date(ms).toISOString();
 
-/** The thread a T3 Code window's title names: the day thread whose title ends it, the longest such title first. */
-const threadIn = <T extends { readonly title: string }>(title: string | null, threads: readonly T[]): T | undefined =>
-  title === null
-    ? undefined
-    : threads.filter((thread) => thread.title !== "" && title.endsWith(` / ${thread.title}`)).toSorted((a, b) => b.title.length - a.title.length)[0];
+/**
+ * The thread a T3 Code window's title, "<project> / <thread title>", names: the day thread with the longest title that ends it, and of several with that title the one in the project the title begins with. undefined when that still leaves more than one, so the window keeps the area the rules gave it.
+ */
+const threadIn = <T extends { readonly title: string; readonly project: string }>(title: string | null, threads: readonly T[]): T | undefined => {
+  if (title === null) return undefined;
+  const named = threads.filter((thread) => thread.title !== "" && title.endsWith(` / ${thread.title}`));
+  const longest = named.filter((thread) => thread.title.length === Math.max(...named.map((other) => other.title.length)));
+  const inProject = (thread: T) => {
+    const project = title.slice(0, -` / ${thread.title}`.length);
+    return thread.project === project || thread.project.endsWith(`/${project}`);
+  };
+  const found = longest.length > 1 ? longest.filter(inProject) : longest;
+  return found.length === 1 ? found[0] : undefined;
+};
 
 /** A thread's area: the one the agent gave it, else the one the summary gives its project. */
 export const threadArea = (

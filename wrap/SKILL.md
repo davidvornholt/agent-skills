@@ -79,7 +79,7 @@ What to write:
 What shapes the timeline, all optional:
 
 - `threads` names threads whose T3 titles are unclear; your text and the timeline use the names.
-- `lines` groups the threads that served one goal into a line of work, which the timeline draws as one row under its area. Give each line the area its work belongs to (`reportInputs.areas` lists them); a line without one takes its first thread's. A thread's T3 Code window time goes to its line's area, so sort every thread whose project's area is wrong for it, such as a clothing question asked in the school repository.
+- `lines` groups the threads that served one goal into a line of work, which the timeline draws as one row under its area. Give each line the area its work belongs to (`reportInputs.areas` lists them); a line without one takes the area of its first thread that has one. A thread's T3 Code window time goes to its line's area, so sort every thread whose project's area is wrong for it, such as a clothing question asked in the school repository.
 - `areas` moves a window to another area by its exact title, as `reportInputs.parts[].windows` gives it with the area the rules gave it; `reportInputs.unplacedWindows` lists the windows whose time is in no area. Move every window whose area is wrong or missing that you can place.
 - `moments` marks up to 12 turning points on the timeline, such as a decision, a launch, a result or an appointment that mattered, labelled so the user finds them at a glance.
 

@@ -27,6 +27,7 @@ import {
   type Span,
 } from "./report-document.ts";
 import { type KeyMoment, type Line, timelineBlock } from "./report-timeline.ts";
+import { ownTitles } from "./timeline.ts";
 
 /** Part titles, line names and moment labels stay short, because the timeline shows them. */
 export const PART_TITLE_MAX_LENGTH = 60;
@@ -307,7 +308,7 @@ const areaIdOf = (value: unknown, path: string, collected: Collected): string =>
   return value;
 };
 
-/** The agent's lines of work. A line without an area goes to the area of its first thread, and each thread belongs to one line at most. */
+/** The agent's lines of work. A line without an area goes to the area of its first thread that has one, and each thread belongs to one line at most. */
 const linesOf = (value: unknown, collected: Collected): Line[] => {
   if (value === undefined) return [];
   if (!Array.isArray(value)) fail("lines", "is not a list of lines of work.");
@@ -328,7 +329,7 @@ const linesOf = (value: unknown, collected: Collected): Line[] => {
     });
     const area =
       fields.area === undefined
-        ? (threads.map((id) => areas.get(id)).find((found) => found !== undefined) ?? null)
+        ? (threads.map((id) => areas.get(id)).find((found) => found !== undefined && found !== null) ?? null)
         : areaIdOf(fields.area, `${path}.area`, collected);
     return { name, area, threads };
   });
@@ -338,7 +339,7 @@ const linesOf = (value: unknown, collected: Collected): Line[] => {
 const windowAreasOf = (value: unknown, collected: Collected): Map<string, string> => {
   if (value === undefined) return new Map();
   if (!isObject(value)) fail("areas", "is not an object of area ids by window title.");
-  const titles = new Set(collected.timeline.windows.flatMap((window) => (window.title === null ? [] : [window.title])));
+  const titles = ownTitles(dayWindow(collected.day), collected.sources);
   return new Map(
     Object.entries(value).map(([title, area]) => {
       const path = `areas[${JSON.stringify(title)}]`;

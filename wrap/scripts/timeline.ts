@@ -133,6 +133,10 @@ export const appName = (app: string): string => {
 const ownWindow = (piece: WindowPiece): boolean =>
   (piece.app !== null || piece.title !== null) && piece.app !== REDACTED && piece.title !== REDACTED && !isT3Window(piece);
 
+/** The titles of the user's own windows on the day, which the wrapping agent may move to another area. */
+export const ownTitles = (window: DayWindow, sources: Sources): Set<string> =>
+  new Set(dayWindows(window, sources).flatMap((piece) => (piece.title !== null && ownWindow(piece) ? [piece.title] : [])));
+
 const screenWindows = (windows: readonly WindowPiece[]): ScreenWindow[] =>
   windows.flatMap((piece) =>
     piece.app === null || piece.app === REDACTED || piece.title === REDACTED

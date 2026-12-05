@@ -469,6 +469,28 @@ describe("timelineBlock", () => {
     ]);
   });
 
+  test("puts a pull request on its own thread's run, also when a line draws another thread's run between that run and the merge", () => {
+    const landed = { repository: "davidvornholt/postlude", number: 12, mergedAt: at("2026-10-29T09:30:00+01:00") };
+    const items = [
+      thread({ id: "a", title: "A", runs: [{ start: at("2026-10-29T09:00:00+01:00"), end: at("2026-10-29T09:10:00+01:00") }], pullRequests: [landed] }),
+      thread({ id: "b", title: "B", runs: [{ start: at("2026-10-29T09:20:00+01:00"), end: at("2026-10-29T09:25:00+01:00") }] }),
+    ];
+    const drawn = timelineBlock(
+      withTimeline({ ...bare, threads: { status: "complete", items } }, { ...quiet, landedPrs: collected.reportInputs.landedPrs }),
+      "Timeline",
+      written({ lines: [{ name: "Both", area: "code", threads: ["a", "b"] }] }),
+    );
+    expect(row(drawn, "Both").marks).toEqual([
+      {
+        kind: "run",
+        start: "2026-10-29T09:00:00+01:00",
+        end: "2026-10-29T09:10:00+01:00",
+        pullRequests: [{ repository: "postlude", number: 12, title: "Start of day" }],
+      },
+      { kind: "run", start: "2026-10-29T09:20:00+01:00", end: "2026-10-29T09:25:00+01:00" },
+    ]);
+  });
+
   test("marks the agent's moments in their own row of the day, after the parts", () => {
     const drawn = timelineBlock(collected, "Timeline", written({ moments: [{ at: at("2026-10-29T14:05:00+01:00"), label: "The parser ships" }] }));
     expect(drawn.groups[0]?.rows.map((entry) => entry.label)).toEqual(["Parts", "Moments", "Screen time", "Focus"]);

@@ -87,8 +87,6 @@ const eventGroup = (collected: Collected): TimelineGroup => {
   return { title: "Appointments, pull requests and mail", rows };
 };
 
-type Landed = TimelineThread["pullRequests"][number];
-
 type Placed = { readonly ref: PullRequestRef; readonly mergedAt: number };
 
 /**
@@ -109,15 +107,21 @@ const splitRun = (run: Interval, placed: readonly Placed[]): TimelineMark[] => {
   });
 };
 
-/** Each pull request goes to the last run that started by the time it merged, or to the first run when none had. A run with more pull requests than Postlude takes is split at merge times. */
-const runMarks = (runs: readonly Interval[], landed: readonly Landed[], refs: ReadonlyMap<string, PullRequestRef>): TimelineMark[] => {
-  const joined = union(runs);
+/**
+ * The threads' runs, joined where they overlap. Each pull request goes to the run of its own thread that started last by the time it merged, or to the thread's first run when none had, and so to the joined run that holds it. A run with more pull requests than Postlude takes is split at merge times.
+ */
+const runMarks = (threads: readonly TimelineThread[], refs: ReadonlyMap<string, PullRequestRef>): TimelineMark[] => {
+  const joined = union(threads.flatMap((thread) => thread.runs));
   const byRun = joined.map((): Placed[] => []);
-  for (const pr of landed) {
-    const ref = refs.get(`${pr.repository}#${pr.number}`);
-    if (ref === undefined) continue;
-    const at = joined.findLastIndex((run) => run.start <= pr.mergedAt);
-    byRun[Math.max(at, 0)]?.push({ ref, mergedAt: pr.mergedAt });
+  for (const thread of threads) {
+    const own = thread.runs.toSorted((a, b) => a.start - b.start);
+    for (const pr of thread.pullRequests) {
+      const ref = refs.get(`${pr.repository}#${pr.number}`);
+      if (ref === undefined) continue;
+      const run = own.findLast((candidate) => candidate.start <= pr.mergedAt) ?? own[0];
+      const at = run === undefined ? -1 : joined.findLastIndex((candidate) => candidate.start <= run.start);
+      byRun[Math.max(at, 0)]?.push({ ref, mergedAt: pr.mergedAt });
+    }
   }
   return joined.flatMap((run, index): TimelineMark[] => {
     const placed = byRun[index] ?? [];
@@ -127,11 +131,7 @@ const runMarks = (runs: readonly Interval[], landed: readonly Landed[], refs: Re
 };
 
 const threadMarks = (threads: readonly TimelineThread[], refs: ReadonlyMap<string, PullRequestRef>): TimelineMark[] => [
-  ...runMarks(
-    threads.flatMap((thread) => thread.runs),
-    threads.flatMap((thread) => thread.pullRequests),
-    refs,
-  ),
+  ...runMarks(threads, refs),
   ...threads
     .flatMap((thread) => thread.prompts)
     .toSorted((a, b) => a.at - b.at)

@@ -92,6 +92,25 @@ describe("correctedSummary", () => {
     expect(moved.timeline[6]).toEqual(["14:00", "17:00", null, "~/dev/nix-config"]);
     expect(moved.unattributedMinutes).toBe(270);
   });
+
+  test("tells threads of the same title apart by the project the window's title begins with, and leaves a window it can't tell alone", () => {
+    const twin = { id: "t-twin", title: "Tidy tests", project: "~/dev/nix-config" };
+    for (const threads of [
+      [twin, tidy],
+      [tidy, twin],
+    ])
+      expect(read(correctedSummary(named("Tidy tests"), DAY, threads, corrections({}, { "t-twin": "admin" }))).timeline[6]).toEqual([
+        "14:00",
+        "17:00",
+        "code",
+        "~/dev/sp-cli",
+      ]);
+    const elsewhere = [
+      { ...twin, id: "t-a", project: "~/dev/a" },
+      { ...twin, id: "t-b", project: "~/dev/b" },
+    ];
+    expect(correctedSummary(named("Tidy tests"), DAY, elsewhere, corrections({}, { "t-a": "admin" }))).toEqual(named("Tidy tests"));
+  });
 });
 
 test("apportion rounds shares to whole minutes that add up to the total, the largest remainders first", () => {

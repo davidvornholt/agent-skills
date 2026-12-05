@@ -3,7 +3,7 @@ import { agentAreaPayload, composeDocument, DATA_BLOCKS, modelDisplayName } from
 import { buildCollected } from "./day-report.ts";
 import type { Block, SectionBlock } from "./report-document.ts";
 import { COMPOSITION, PARTS } from "./testing/composition.ts";
-import { sources, WINDOW } from "./testing/fixtures.ts";
+import { sources, type summary, WINDOW } from "./testing/fixtures.ts";
 
 const collected = buildCollected(WINDOW, sources);
 const documentOf = (report: object, day = collected) => composeDocument(JSON.stringify(report), day).reportDocument;
@@ -210,7 +210,7 @@ describe("the agent's lines, areas and moments", () => {
     expect(day.reportInputs.parts[1]?.windows[0]).toMatchObject({ title: "Garden plan - Writer", area: "admin" });
   });
 
-  test("give a line's threads the line's area, and a line without one its first thread's", () => {
+  test("give a line's threads the line's area, and a line without one the area of its first thread that has one", () => {
     const { collected: day } = corrected({ lines: [{ name: "Release", area: "admin", threads: ["t-night", "t-deploy"] }] });
     expect(day.timeline.threads.items.map((thread) => [thread.id, thread.category])).toEqual([
       ["t-night", "admin"],
@@ -219,10 +219,25 @@ describe("the agent's lines, areas and moments", () => {
       ["t-docs", "code"],
       ["t-deploy", "admin"],
     ]);
-    expect(groupsOf({ lines: [{ name: "Docs and tests", threads: ["t-docs", "t-tidy"] }] }).slice(2)).toEqual([
-      ["Code", ["Fix the parser", "Docs and tests"]],
-      ["Not categorised", ["Night build", "Watch the deploy"]],
+    // The night build has no area, so the line and both its threads take the tidy thread's.
+    const lines = [{ name: "Builds and tests", threads: ["t-night", "t-tidy"] }];
+    expect(groupsOf({ lines }).slice(2)).toEqual([
+      ["Code", ["Builds and tests", "Fix the parser", "Write docs"]],
+      ["Not categorised", ["Watch the deploy"]],
     ]);
+    expect(corrected({ lines }).collected.timeline.threads.items.find((thread) => thread.id === "t-night")?.category).toBe("code");
+  });
+
+  test("move a window of an app the summary couldn't name, as the parts list it", () => {
+    if (!sources.summary.ok) throw new Error("The fixture has a summary.");
+    const raw = sources.summary.value as typeof summary;
+    const day = buildCollected(WINDOW, {
+      ...sources,
+      summary: { ok: true, value: { ...raw, windows: raw.windows.map((window) => (window.app === null ? { ...window, title: "Seed list" } : window)) } },
+    });
+    expect(day.reportInputs.parts[1]?.windows).toContainEqual({ app: null, title: "Seed list", area: null, minutes: 10 });
+    const moved = composeDocument(JSON.stringify({ blocks: [parts], areas: { "Seed list": "admin" } }), day).collected;
+    expect(moved.dayMetrics.categories.find((category) => category.id === "admin")?.minutes).toBe(77);
   });
 
   test("mark the moments in the order they happened", () => {
