@@ -9,6 +9,29 @@ const full = buildCollected(WINDOW, sources);
 const threadIds = (collected: typeof full) => collected.timeline.threads.items.map((thread) => thread.id);
 const tidyMessages = (collected: typeof full) => collected.conversations.items.find((conversation) => conversation.id === "t-tidy")?.messages ?? [];
 
+test("leaves out the life curator's and consolidation's threads, which run every night whether or not they find anything", () => {
+  if (!sources.t3.ok) throw new Error("The fixture has T3 Code.");
+  const t3 = sources.t3.value;
+  const nightly = buildCollected(WINDOW, {
+    ...sources,
+    t3: {
+      ok: true,
+      value: {
+        ...t3,
+        dayThreads: t3.dayThreads.map((thread) =>
+          thread.id === "t-night"
+            ? { ...thread, title: "Life curator 2026-10-29" }
+            : thread.id === "t-deploy"
+              ? { ...thread, title: "Life consolidation 2026-10-29" }
+              : thread,
+        ),
+      },
+    },
+  });
+  expect(threadIds(nightly)).toEqual(["t-parser", "t-tidy", "t-docs"]);
+  expect(JSON.stringify({ ...nightly, sources: null })).not.toContain("Life c");
+});
+
 test("leaves out the T3 Code messages in a pause, whoever wrote them, and the threads settled in one", () => {
   // Over the docs thread's only run and a report in the tidy thread, and over a thread being settled.
   const paused = pausedAt(

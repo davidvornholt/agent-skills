@@ -453,15 +453,15 @@ test("reads the day thread's own messages on the z890, with its delegates' repor
 });
 
 test("keeps each part's own windows, and the timeline's windows with titles only for the user's own", () => {
-  expect(collected.reportInputs.parts[1]?.windows).toContainEqual({ app: "org.example.Writer", title: "Garden plan - Writer", minutes: 70 });
+  expect(collected.reportInputs.parts[1]?.windows).toContainEqual({ app: "org.example.Writer", title: "Garden plan - Writer", area: null, minutes: 70 });
   expect(collected.timeline.windows).toContainEqual({
     start: Date.parse("2026-10-29T11:30:00+01:00"),
     end: Date.parse("2026-10-29T11:31:00+01:00"),
     app: "Calculator",
     title: "Split the bill - Calculator",
   });
-  // T3 Code's own window.
-  expect(JSON.stringify(collected)).not.toContain("T3 Code (Beta)");
+  // T3 Code's own window, which only the raw summary in sources keeps.
+  expect(JSON.stringify({ ...collected, sources: null })).not.toContain("T3 Code (Beta)");
 });
 
 test("says an older copy of the skill on the z890 is why T3 Code is missing", () => {
@@ -497,7 +497,13 @@ test("passes mail subjects on only in the lists of sent mail, and never recipien
   expect(collected.reportInputs.sentMail.items).toHaveLength(201);
   expect(collected.reportInputs.sentMail.items[0]).toEqual({ mailbox: "me@example.com", subject: SUBJECT, sentAt: "2026-10-29T09:00:00+01:00", part: 0 });
   const withoutSentMail = (run: Collected) =>
-    JSON.stringify({ ...run, reportInputs: { ...run.reportInputs, sentMail: null }, timeline: { ...run.timeline, sentMail: null } });
+    // sources keeps what collect read, sent mail too, so that compose can collect the day again; the agent doesn't read it.
+    JSON.stringify({
+      ...run,
+      reportInputs: { ...run.reportInputs, sentMail: null },
+      timeline: { ...run.timeline, sentMail: null },
+      sources: { ...run.sources, mail: null },
+    });
   for (const output of [JSON.stringify(collected), stderr, JSON.stringify(spDown.collected), spDown.stderr]) {
     for (const secret of SECRETS) expect(output).not.toContain(secret);
   }

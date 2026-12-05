@@ -1,17 +1,16 @@
-// The marks of one area's row of screen time in the report's timeline: a mark for each stretch of the area's screen time, with what its card says, and one for each of the area's focus blocks.
+// The timeline's screen row and focus row. The screen row draws the day's screen time as stretches, each in one area and coloured by it, with what each stretch's card says; the focus row draws the focus blocks.
 //
-// A stretch is the area's screen time joined across gaps shorter than SWITCH_GRACE_MINUTES. That is the stretch the activity summary's focus rule tests (focus_blocks in nix-config's bin/activity-digest): a run of one area lasts while every switch away, to another area, to a window in no area, or away from the computer, is shorter than two minutes, and it is a focus block when its time at the computer, those switches included, is at least FOCUS_MIN_MINUTES. The summary's focus blocks decide whether a stretch counted, so a card never disagrees with them; a stretch can differ from the run the summary tested only where its start counted toward another area's focus block.
+// A stretch starts at a piece of the timeline and takes in each later piece of the same area that starts less than SWITCH_GRACE_MINUTES after the stretch's current end, with whatever lies between: switches too short to draw, which the summary's focus rule passes over too. Time in no area makes stretches the same way, so the stretches never overlap and show the day in the order it went.
 
 import { compareText } from "./compare.ts";
 import { toBerlinIso } from "./day.ts";
-import { clip, type Interval, joinGaps, totalMs } from "./intervals.ts";
-import type { FocusBlock, TimelinePiece } from "./metrics.ts";
-import { label, type ScreenFocus, type ScreenMark, type TimelineMark } from "./report-document.ts";
+import { clip, type Interval, totalMs } from "./intervals.ts";
+import type { TimelinePiece } from "./metrics.ts";
+import { label, type ScreenMark, type TimelineMark, type TimelineRow } from "./report-document.ts";
 import { projectLabel, type Timeline, threadTitle } from "./timeline.ts";
 
-/** The summary's focus rule: a switch away this long ends a run, and a focus block needs this much time at the computer. */
+/** The summary's focus rule passes over a switch away shorter than this, and so does a stretch. */
 export const SWITCH_GRACE_MINUTES = 2;
-export const FOCUS_MIN_MINUTES = 25;
 /** What a stretch's card names, those with the most time first, and the least time an app or window needs in the stretch to be named. */
 export const APPS_PER_MARK = 5;
 export const WINDOWS_PER_MARK = 3;
@@ -21,8 +20,6 @@ export const NAMED_MIN_MINUTES = 1;
 
 const MINUTE_MS = 60_000;
 
-/** Whole minutes, cut down, so a stretch just short of FOCUS_MIN_MINUTES never shows as long enough. */
-const wholeMinutes = (ms: number): number => Math.floor(ms / MINUTE_MS);
 const roundMinutes = (ms: number): number => Math.round(ms / MINUTE_MS);
 const overlaps = (a: Interval, b: Interval): boolean => a.start < b.end && a.end > b.start;
 
@@ -44,73 +41,85 @@ const ranked = <T extends Interval>(pieces: readonly T[], screen: readonly Inter
 /** A focus block's time at the computer, which counts the short switches it spans, as the summary's focus minutes do. */
 export const focusMinutes = (pieces: readonly TimelinePiece[], block: Interval): number => roundMinutes(totalMs(clip(pieces, block)));
 
-export type Area = {
-  readonly category: string | null;
-  readonly pieces: readonly TimelinePiece[];
-  /** The label of an area by its category, for a focus block of another area. */
-  readonly areaLabel: (category: string) => string;
-};
+export type Stretch = Interval & { readonly category: string | null; readonly pieces: readonly TimelinePiece[] };
 
-const focusOf = (area: Area, stretch: Interval, timeline: Timeline): ScreenFocus => {
-  if (area.category === null) return { status: "noArea" };
-  const block = timeline.focusBlocks.find((entry) => entry.category === area.category && overlaps(entry, stretch));
-  if (block !== undefined) {
-    const start = Math.max(block.start, stretch.start);
-    const end = Math.min(block.end, stretch.end);
-    return { status: "counted", start: toBerlinIso(start), end: toBerlinIso(end), minutes: focusMinutes(timeline.pieces, block) };
+/** The timeline's pieces as stretches of one area each; pieces holds the area's own time in the stretch. */
+export const stretchesOf = (pieces: readonly TimelinePiece[]): Stretch[] => {
+  const stretches: Stretch[] = [];
+  let index = 0;
+  while (index < pieces.length) {
+    const first = pieces[index] as TimelinePiece;
+    let last = index;
+    let end = first.end;
+    for (let probe = index + 1; probe < pieces.length; probe += 1) {
+      const piece = pieces[probe] as TimelinePiece;
+      if (piece.start - end >= SWITCH_GRACE_MINUTES * MINUTE_MS) break;
+      if (piece.category === first.category) {
+        last = probe;
+        end = piece.end;
+      }
+    }
+    const own = pieces.slice(index, last + 1).filter((piece) => piece.category === first.category);
+    stretches.push({ start: first.start, end, category: first.category, pieces: own });
+    index = last + 1;
   }
-  const minutes = wholeMinutes(totalMs(clip(timeline.pieces, stretch)));
-  if (minutes < FOCUS_MIN_MINUTES) return { status: "short", minutes, needs: FOCUS_MIN_MINUTES };
-  const other: FocusBlock | undefined = timeline.focusBlocks.find((entry) => entry.start <= stretch.start && entry.end > stretch.start);
-  return { status: "notCounted", ...(other === undefined ? {} : { within: label(area.areaLabel(other.category)) }) };
+  return stretches;
 };
 
-const promptedIn = (area: Area, stretch: Interval, timeline: Timeline, names: ReadonlyMap<string, string>): string[] =>
+/** The threads of the stretch's area the user prompted in it, by the agent's names where it gave them, the first prompted first. */
+const promptedIn = (stretch: Stretch, timeline: Timeline, names: ReadonlyMap<string, string>): string[] =>
   timeline.threads.items
     .flatMap((thread) => {
-      if (thread.category !== area.category) return [];
+      if (thread.category !== stretch.category) return [];
       const first = thread.prompts.find((prompt) => prompt.at >= stretch.start && prompt.at <= stretch.end);
       return first === undefined ? [] : [{ name: names.get(thread.id) ?? threadTitle(thread), at: first.at }];
     })
     .toSorted((a, b) => a.at - b.at || compareText(a.name, b.name))
     .map((thread) => label(thread.name));
 
-const screenMark = (area: Area, stretch: Interval, timeline: Timeline, names: ReadonlyMap<string, string>): ScreenMark => {
-  const screen = clip(area.pieces, stretch);
+const screenMark = (stretch: Stretch, timeline: Timeline, names: ReadonlyMap<string, string>, areaLabel: (category: string) => string): ScreenMark => {
+  const screen = stretch.pieces;
   const inStretch = timeline.windows.filter((window) => overlaps(window, stretch));
   const apps = ranked(inStretch, screen, (window) => window.app).slice(0, APPS_PER_MARK);
   const windows = ranked(inStretch, screen, (window) => window.title).slice(0, WINDOWS_PER_MARK);
-  const projects = ranked(
-    area.pieces.filter((piece) => overlaps(piece, stretch)),
-    screen,
-    (piece) => (piece.project === null ? null : projectLabel(piece.project)),
-  );
-  const threads = promptedIn(area, stretch, timeline, names);
+  const projects = ranked(stretch.pieces, screen, (piece) => (piece.project === null ? null : projectLabel(piece.project)));
+  const threads = promptedIn(stretch, timeline, names);
   return {
     kind: "screen",
     start: toBerlinIso(stretch.start),
     end: toBerlinIso(stretch.end),
-    minutes: wholeMinutes(totalMs(screen)),
+    ...(stretch.category === null ? {} : { area: label(areaLabel(stretch.category)) }),
+    minutes: roundMinutes(totalMs(screen)),
     ...(apps.length === 0 ? {} : { apps: apps.map(({ key, ms }) => ({ name: label(key), minutes: roundMinutes(ms) })) }),
     ...(projects.length === 0 ? {} : { projects: projects.slice(0, PROJECTS_PER_MARK).map(({ key }) => label(key)) }),
     ...(threads.length === 0 ? {} : { threads: threads.slice(0, THREADS_PER_MARK) }),
     ...(threads.length > THREADS_PER_MARK ? { moreThreads: threads.length - THREADS_PER_MARK } : {}),
     ...(windows.length === 0 ? {} : { windows: windows.map(({ key }) => label(key)) }),
-    focus: focusOf(area, stretch, timeline),
   };
 };
 
-/** The row's marks: its stretches of screen time, then its focus blocks. names holds the agent's names for threads, by id. */
-export const areaMarks = (area: Area, timeline: Timeline, names: ReadonlyMap<string, string>): TimelineMark[] => [
-  ...joinGaps(area.pieces, SWITCH_GRACE_MINUTES * MINUTE_MS).map((stretch) => screenMark(area, stretch, timeline, names)),
-  ...timeline.focusBlocks
-    .filter((block) => block.category === area.category)
-    .map(
-      (block): TimelineMark => ({
-        kind: "focus",
-        start: toBerlinIso(block.start),
-        end: toBerlinIso(block.end),
-        minutes: focusMinutes(timeline.pieces, block),
-      }),
-    ),
-];
+/** The screen row, with the day's screen time as its total, or null on a day without any. names holds the agent's names for threads, by id. */
+export const screenRow = (timeline: Timeline, names: ReadonlyMap<string, string>, areaLabel: (category: string) => string): TimelineRow | null => {
+  if (timeline.pieces.length === 0) return null;
+  return {
+    label: "Screen time",
+    total: { minutes: roundMinutes(totalMs(timeline.pieces)) },
+    marks: stretchesOf(timeline.pieces).map((stretch) => screenMark(stretch, timeline, names, areaLabel)),
+  };
+};
+
+/** The focus row, with the focus blocks' time at the computer as its total, or null on a day without a focus block. */
+export const focusRow = (timeline: Timeline, areaLabel: (category: string) => string): TimelineRow | null => {
+  if (timeline.focusBlocks.length === 0) return null;
+  const marks = timeline.focusBlocks.map(
+    (block): TimelineMark => ({
+      kind: "focus",
+      start: toBerlinIso(block.start),
+      end: toBerlinIso(block.end),
+      area: label(areaLabel(block.category)),
+      minutes: focusMinutes(timeline.pieces, block),
+    }),
+  );
+  const focusMs = timeline.focusBlocks.reduce((sum, block) => sum + totalMs(clip(timeline.pieces, block)), 0);
+  return { label: "Focus", total: { minutes: roundMinutes(focusMs) }, marks };
+};

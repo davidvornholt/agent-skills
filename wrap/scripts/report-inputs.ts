@@ -69,6 +69,8 @@ export type Facts = {
 };
 
 export type ReportInputs = {
+  /** The areas screen time and threads go to, in the summary's order. The parts give each thread's and window's area by id. */
+  readonly areas: readonly { readonly id: string; readonly label: string }[];
   readonly parts: readonly DayPart[];
   readonly handedOffTasks: List<{ readonly title: string; readonly project: string | null; readonly doneAt: string } & InPart>;
   readonly settledThreads: List<{ readonly title: string; readonly project: string; readonly settledAt: string } & InPart>;
@@ -405,6 +407,7 @@ export const buildReportInputs = (window: DayWindow, sources: Sources, timeline:
   };
   const windows = dayWindows(window, sources);
   return {
+    areas: Object.entries(timeline.categoryLabels).map(([id, label]) => ({ id, label })),
     parts: buildParts(timeline, bounds, moments(placed), windows),
     ...placed,
     sentMail: sentMail(window, sources, bounds),

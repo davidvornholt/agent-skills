@@ -6,7 +6,7 @@ export const DAY = "2026-10-29";
 export const WINDOW = dayWindow(DAY);
 
 export const summary = {
-  summaryVersion: 11,
+  summaryVersion: 12,
   day: DAY,
   window: { start: WINDOW.start, end: WINDOW.end },
   hosts: [

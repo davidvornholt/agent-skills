@@ -6,7 +6,10 @@ import { COMPOSITION, PARTS } from "./testing/composition.ts";
 import { sources, WINDOW } from "./testing/fixtures.ts";
 
 const collected = buildCollected(WINDOW, sources);
-const compose = (blocks: unknown[], extra: object = {}) => composeDocument(JSON.stringify({ blocks, ...extra }), collected).blocks;
+const documentOf = (report: object, day = collected) => composeDocument(JSON.stringify(report), day).reportDocument;
+const compose = (blocks: unknown[], extra: object = {}) => documentOf({ blocks, ...extra }).blocks;
+// Compose collects the day again from what collect read, so a different day is made from different sources.
+const noParts = buildCollected(WINDOW, { ...sources, summary: { ok: false, error: "activity-digest failed" } });
 const parts = { kind: "parts", parts: PARTS };
 // The day has parts, so every report needs its parts block; the tests that are about other blocks put it first.
 const withParts = (blocks: unknown[]) => compose([parts, ...blocks]).slice(1);
@@ -17,7 +20,7 @@ const headings = (blocks: readonly Block[]): string[] =>
   );
 
 describe("the default composition", () => {
-  const document = composeDocument(JSON.stringify(COMPOSITION), collected);
+  const document = documentOf(COMPOSITION);
 
   test("gives a versioned document of the agent's blocks and the data blocks in its order", () => {
     expect(document.version).toBe(1);
@@ -130,11 +133,13 @@ describe("the agent's blocks", () => {
   });
 
   test("leave out a section whose blocks all come out empty", () => {
-    const quiet = { ...collected, reportInputs: { ...collected.reportInputs, appointments: { status: "complete" as const, items: [] } } };
-    const blocks = composeDocument(
-      JSON.stringify({
-        blocks: [parts, { kind: "section", heading: "Elsewhere", blocks: [{ use: "appointments" }] }, { use: "appointments", heading: "Appointments" }],
-      }),
+    const calendar = sources.calendar.ok ? sources.calendar.value : { limitReached: false, accounts: [] };
+    const quiet = buildCollected(WINDOW, {
+      ...sources,
+      calendar: { ok: true, value: { ...calendar, accounts: calendar.accounts.map((account) => ({ ...account, events: [] })) } },
+    });
+    const blocks = documentOf(
+      { blocks: [parts, { kind: "section", heading: "Elsewhere", blocks: [{ use: "appointments" }] }, { use: "appointments", heading: "Appointments" }] },
       quiet,
     ).blocks;
     expect(blocks.map((block) => block.kind)).toEqual(["parts"]);
@@ -143,8 +148,7 @@ describe("the agent's blocks", () => {
   test("refuse an empty report and text that is not JSON", () => {
     expect(() => composeDocument("summary: a calm day", collected)).toThrow("The report is not JSON.");
     expect(() => composeDocument(JSON.stringify({ blocks: [], summary: "x" }), collected)).toThrow('report: has "summary"');
-    const noParts = { ...collected, reportInputs: { ...collected.reportInputs, parts: [] } };
-    expect(() => composeDocument(JSON.stringify({ blocks: [] }), noParts)).toThrow("blocks: make an empty report.");
+    expect(() => documentOf({ blocks: [] }, noParts)).toThrow("blocks: make an empty report.");
   });
 });
 
@@ -174,13 +178,89 @@ describe("parts", () => {
     fails([{ kind: "parts", parts: [part] }], "blocks[0].parts: has 1 parts, but the day has 2. Write one entry per entry of reportInputs.parts, in order.");
     fails([parts, { kind: "section", heading: "Again", blocks: [parts] }], "blocks[1].blocks[0]: is a second parts block");
     expect(compose([{ kind: "section", heading: "Parts", blocks: [parts] }, { use: "timeline" }])[1]).toMatchObject({ kind: "timeline" });
-    const noParts = { ...collected, reportInputs: { ...collected.reportInputs, parts: [] } };
-    expect(() => composeDocument(JSON.stringify({ blocks: [parts] }), noParts)).toThrow("blocks[0]: is a parts block, but the day has no parts.");
+    expect(() => documentOf({ blocks: [parts] }, noParts)).toThrow("blocks[0]: is a parts block, but the day has no parts.");
   });
 
   test("keep their titles short, because the timeline names the parts by them", () => {
     fails([{ kind: "parts", parts: [{ ...part, title: "A".repeat(61) }, part] }], "blocks[0].parts[0].title: has 61 characters; the limit is 60.");
     fails([{ kind: "parts", parts: [{ text: "x" }, part] }], "blocks[0].parts[0].title: is not a string.");
+  });
+});
+
+describe("the agent's lines, areas and moments", () => {
+  const corrected = (extra: object) => composeDocument(JSON.stringify({ blocks: [parts, { use: "timeline" }], ...extra }), collected);
+  const groupsOf = (extra: object) => {
+    const timeline = corrected(extra).reportDocument.blocks[1];
+    return timeline?.kind === "timeline" ? timeline.groups.map((group) => [group.title, group.rows.map((row) => row.label)]) : [];
+  };
+
+  test("move a window's time to the area the agent gave its title, after which the metrics, parts and focus blocks follow", () => {
+    const { collected: day } = corrected({ areas: { "Garden plan - Writer": "admin" } });
+    expect(day.dayMetrics).toMatchObject({
+      activeMinutes: 569,
+      // The writing, 40 and 30 minutes, now counts as two blocks of admin.
+      focusMinutes: 519,
+      scatteredMinutes: 50,
+      categories: [
+        { id: "code", minutes: 389 },
+        { id: "admin", minutes: 137 },
+        { id: "mail", minutes: 23 },
+      ],
+    });
+    expect(day.reportInputs.parts[1]?.windows[0]).toMatchObject({ title: "Garden plan - Writer", area: "admin" });
+  });
+
+  test("give a line's threads the line's area, and a line without one its first thread's", () => {
+    const { collected: day } = corrected({ lines: [{ name: "Release", area: "admin", threads: ["t-night", "t-deploy"] }] });
+    expect(day.timeline.threads.items.map((thread) => [thread.id, thread.category])).toEqual([
+      ["t-night", "admin"],
+      ["t-parser", "code"],
+      ["t-tidy", "code"],
+      ["t-docs", "code"],
+      ["t-deploy", "admin"],
+    ]);
+    expect(groupsOf({ lines: [{ name: "Docs and tests", threads: ["t-docs", "t-tidy"] }] }).slice(2)).toEqual([
+      ["Code", ["Fix the parser", "Docs and tests"]],
+      ["Not categorised", ["Night build", "Watch the deploy"]],
+    ]);
+  });
+
+  test("mark the moments in the order they happened", () => {
+    const { reportDocument } = corrected({
+      moments: [
+        { at: "2026-10-29T16:00+01:00", label: "Second" },
+        { at: "2026-10-29T09:30:00+01:00", label: "First" },
+      ],
+    });
+    const timeline = reportDocument.blocks[1];
+    expect(timeline?.kind === "timeline" ? timeline.groups[0]?.rows[1] : undefined).toEqual({
+      label: "Moments",
+      marks: [
+        { kind: "moment", at: "2026-10-29T09:30:00+01:00", label: "First" },
+        { kind: "moment", at: "2026-10-29T16:00:00+01:00", label: "Second" },
+      ],
+    });
+  });
+
+  test("refuse a thread or window that isn't the day's, a thread in two lines, an unknown area, and moments outside the day or too many", () => {
+    const refuses = (extra: object, message: RegExp | string) => expect(() => corrected(extra)).toThrow(message);
+    refuses({ lines: [{ name: "X", threads: ["t-elsewhere"] }] }, "lines[0].threads[0]: is not the id of one of the day's threads.");
+    refuses(
+      {
+        lines: [
+          { name: "X", threads: ["t-docs"] },
+          { name: "Y", threads: ["t-docs"] },
+        ],
+      },
+      "lines[1].threads[0]: is already in lines[0]; a thread belongs to one line.",
+    );
+    refuses({ lines: [{ name: "X".repeat(61), threads: ["t-docs"] }] }, "lines[0].name: has 61 characters; the limit is 60.");
+    refuses({ lines: [{ name: "X", area: "garden", threads: ["t-docs"] }] }, "lines[0].area: is not an area id; the areas are mail, code, admin.");
+    refuses({ areas: { "Garden plan": "admin" } }, 'areas["Garden plan"]: is not the exact title of one of the day\'s windows');
+    refuses({ moments: [{ at: "2026-10-30T04:00+01:00", label: "Late" }] }, "moments[0].at: is not an instant within the journal day");
+    refuses({ moments: [{ at: "09:30", label: "Early" }] }, "moments[0].at: is not an instant within the journal day");
+    refuses({ moments: [{ at: "2026-10-29T09:30+01:00", label: "X".repeat(41) }] }, "moments[0].label: has 41 characters; the limit is 40.");
+    refuses({ moments: Array.from({ length: 13 }, () => ({ at: "2026-10-29T09:30+01:00", label: "X" })) }, "moments: has 13 moments; the most is 12.");
   });
 });
 
@@ -202,7 +282,7 @@ test("modelDisplayName writes model IDs as people say them", () => {
 });
 
 test("the payload is what postlude agent-area check and put take", () => {
-  const document = composeDocument(JSON.stringify(COMPOSITION), collected);
+  const document = documentOf(COMPOSITION);
   const payload = agentAreaPayload(collected, document, "gpt-5");
   expect(Object.keys(payload).toSorted()).toEqual(["dayMetrics", "metricsVersion", "reportDocument", "reportModel"]);
   expect(payload).toMatchObject({ metricsVersion: collected.dayMetrics.metricsVersion, reportModel: "GPT-5", reportDocument: document });

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
+import { focusBlocks } from "./areas.ts";
 import { parseSummary } from "./metrics.ts";
 import { DAY, summary } from "./testing/fixtures.ts";
-import { focusBlocks } from "./testing/focus-rule.ts";
 
 const minutes = (ms: number): number => Math.round(ms / 60_000);
 

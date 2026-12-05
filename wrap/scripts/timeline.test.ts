@@ -80,7 +80,10 @@ describe("part windows", () => {
         window("09:40", "09:50", "org.example.Notes", "Seed list"),
         window("13:50", "14:20", "org.example.Notes", "Seed list"),
       ]),
-    ).toEqual([[{ app: "org.example.Notes", title: "Seed list", minutes: 40 }], [{ app: "org.example.Notes", title: "Seed list", minutes: 20 }]]);
+    ).toEqual([
+      [{ app: "org.example.Notes", title: "Seed list", area: "code", minutes: 40 }],
+      [{ app: "org.example.Notes", title: "Seed list", area: "code", minutes: 20 }],
+    ]);
   });
 
   test(`list the ${PART_WINDOWS} windows in front longest`, () => {
@@ -106,7 +109,7 @@ describe("part windows", () => {
     });
     // One second short of the minimum rounds up to it, so only a comparison before rounding leaves it out.
     const [listed] = windows([lasting("09:00", PART_WINDOW_MIN_MINUTES * 60 - 1, "Short note"), lasting("09:10", PART_WINDOW_MIN_MINUTES * 60, "Long note")]);
-    expect(listed).toEqual([{ app: "org.example.Notes", title: "Long note", minutes: PART_WINDOW_MIN_MINUTES }]);
+    expect(listed).toEqual([{ app: "org.example.Notes", title: "Long note", area: "code", minutes: PART_WINDOW_MIN_MINUTES }]);
   });
 
   test("leave out T3 Code's and redacted windows, and moments with no window in front, but keep a known app without a title", () => {
@@ -121,8 +124,8 @@ describe("part windows", () => {
       window("09:55", "10:00", null, "Untitled"),
     ]);
     expect(listed).toEqual([
-      { app: null, title: "Untitled", minutes: 5 },
-      { app: "accounts.exe", title: null, minutes: 5 },
+      { app: null, title: "Untitled", area: "code", minutes: 5 },
+      { app: "accounts.exe", title: null, area: "code", minutes: 5 },
     ]);
   });
 
@@ -221,13 +224,13 @@ describe("part threads", () => {
     const built = buildTimeline(WINDOW, sources);
     const [first, second] = buildParts(built, partBounds(WINDOW, built), [], []).map((part) => part.threads);
     expect(first).toEqual([
-      { id: "t-parser", title: "Fix the parser", project: "postlude", prompts: 2, agentMinutes: 80 },
-      { id: "t-night", title: "Night build", project: "nix-config", prompts: 0, agentMinutes: 30 },
+      { id: "t-parser", title: "Fix the parser", project: "postlude", area: "code", prompts: 2, agentMinutes: 80 },
+      { id: "t-night", title: "Night build", project: "nix-config", area: null, prompts: 0, agentMinutes: 30 },
     ]);
     expect(second).toEqual([
-      { id: "t-tidy", title: "Tidy tests", project: "sp-cli", prompts: 2, agentMinutes: 55 },
-      { id: "t-deploy", title: "Watch the deploy", project: "nix-config", prompts: 0, agentMinutes: 60 },
-      { id: "t-docs", title: "Write docs", project: "sp-cli", prompts: 0, agentMinutes: 10 },
+      { id: "t-tidy", title: "Tidy tests", project: "sp-cli", area: "code", prompts: 2, agentMinutes: 55 },
+      { id: "t-deploy", title: "Watch the deploy", project: "nix-config", area: null, prompts: 0, agentMinutes: 60 },
+      { id: "t-docs", title: "Write docs", project: "sp-cli", area: "code", prompts: 0, agentMinutes: 10 },
     ]);
   });
 
