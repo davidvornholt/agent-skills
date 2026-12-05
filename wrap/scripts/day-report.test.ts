@@ -45,6 +45,10 @@ test("leaves out the T3 Code messages in a pause, whoever wrote them, and the th
   expect(tidyMessages(paused).map((message) => message.slice(0, 6))).toEqual(["14:50 ", "15:40 "]);
   expect(full.reportInputs.settledThreads.items.map((thread) => thread.title)).toEqual(["Settled today"]);
   expect(paused.reportInputs.settledThreads.items).toEqual([]);
+  // Nor does the collected file keep them for compose, which collects the day again from what it keeps, to the same result.
+  expect(JSON.stringify(full)).toContain("one file per command");
+  expect(JSON.stringify(paused)).not.toContain("one file per command");
+  expect(buildCollected(WINDOW, paused.sources)).toEqual(paused);
 });
 
 test("leaves out the prompts in a pause, and a thread with no prompt or run outside one", () => {

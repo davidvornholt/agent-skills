@@ -18,7 +18,7 @@ export type Collected = {
   readonly timeline: Timeline;
   /** Why a source is missing or partial, for the agent; never stored. */
   readonly problems: readonly string[];
-  /** Everything collect read, so compose can collect the day again with the agent's corrections, without reading anything twice. */
+  /** What collect read, without the paused time and the nightly threads, so compose can collect the day again with the agent's corrections without reading anything twice, and the file holds nothing the user kept out of the log. */
   readonly sources: Sources;
 };
 
@@ -110,7 +110,8 @@ export const withoutPaused = (window: DayWindow, sources: Sources): Sources => {
 
 /** The collected day. corrections holds the wrapping agent's corrections of areas, which compose passes when it collects the day again. */
 export const buildCollected = (window: DayWindow, read: Sources, corrections: Corrections = NO_CORRECTIONS): Collected => {
-  const sources = corrected(window, withoutIgnored(withoutPaused(window, read)), corrections);
+  const kept = withoutIgnored(withoutPaused(window, read));
+  const sources = corrected(window, kept, corrections);
   const { dayMetrics, problems } = computeDayMetrics(window, sources);
   const timeline = buildTimeline(window, sources, corrections);
   const reportInputs = buildReportInputs(window, sources, timeline);
@@ -131,6 +132,6 @@ export const buildCollected = (window: DayWindow, read: Sources, corrections: Co
     conversations: buildConversations(window, sources.t3, partBounds(window, timeline)),
     timeline,
     problems: [...problems, ...listProblems],
-    sources: read,
+    sources: kept,
   };
 };
