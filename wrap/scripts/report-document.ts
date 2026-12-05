@@ -42,7 +42,6 @@ export type ScreenMark = {
 export type TimelineMark =
   | { readonly kind: "part"; readonly start: string; readonly end: string; readonly number: number; readonly title?: string }
   | ScreenMark
-  | { readonly kind: "focus"; readonly start: string; readonly end: string; readonly area?: string; readonly minutes: number }
   | { readonly kind: "run"; readonly start: string; readonly end: string; readonly pullRequests?: readonly PullRequestRef[] }
   | { readonly kind: "prompt"; readonly at: string; readonly fromPhone?: true }
   | { readonly kind: "appointment"; readonly start: string; readonly end: string; readonly title: string }

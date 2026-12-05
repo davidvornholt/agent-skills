@@ -15,7 +15,6 @@ describe("tiles", () => {
           kind: "tiles",
           tiles: [
             { label: "Screen time", value: { minutes: 569 }, note: ["From 08:00 to 18:30"] },
-            { label: "Focus", value: { minutes: 449 }, note: ["Short stretches: 2 h"] },
             { label: "Agent time", value: { minutes: 225 }, note: ["3 h 55 min across 5 threads · up to 2 at once"] },
             { label: "Prompts", value: { count: 4 }, note: ["In 2 threads · 1 from the phone"] },
             { label: "Appointments", value: { minutes: 180 } },
@@ -64,11 +63,8 @@ describe("figures", () => {
               ],
             },
             {
-              term: "Focus",
-              details: [
-                ["6 h 29 min of your screen time was in T3 Code. Of the 3 h 45 min with an agent running, you had no screen time for 1 h 31 min."],
-                ["3 focus blocks; the longest was 3 h 29 min on Code, 08:00–11:30."],
-              ],
+              term: "Steering",
+              details: [["6 h 29 min of your screen time was in T3 Code. Of the 3 h 45 min with an agent running, you had no screen time for 1 h 31 min."]],
             },
             { term: "Direction", details: [["Prompts by area: Code 4."], ["1 of 3 tasks due on the day was done by its end."]] },
             {
@@ -83,8 +79,8 @@ describe("figures", () => {
       ],
     });
     const sparse = figures(buildCollected(WINDOW, { ...daySources, t3: unavailable, sp: unavailable, github: unavailable, closedPrs: unavailable }));
-    const [block] = sparse.blocks;
-    expect(block?.kind === "facts" ? block.items.map((item) => item.term) : []).toEqual(["Focus"]);
+    // Without T3 Code, pull requests and tasks, no term has a line.
+    expect(sparse.blocks).toEqual([]);
   });
 
   test("leave the pull requests' summaries to the agent", () => {

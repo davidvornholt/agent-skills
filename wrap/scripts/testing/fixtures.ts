@@ -6,24 +6,17 @@ export const DAY = "2026-10-29";
 export const WINDOW = dayWindow(DAY);
 
 export const summary = {
-  summaryVersion: 12,
+  summaryVersion: 13,
   day: DAY,
   window: { start: WINDOW.start, end: WINDOW.end },
   hosts: [
     { host: "david-z890-nixos", status: "complete", activeMinutes: 509 },
     { host: "david-x1-nixos", status: "partial", activeMinutes: 60 },
   ],
-  // The totals and focus blocks follow from the timeline by the summary's rules, which focus-rule.test.ts checks.
+  // The totals follow from the timeline by the summary's rules.
   activeMinutes: 569,
   firstActivityAt: "2026-10-29T08:00:00+01:00",
   lastActivityAt: "2026-10-29T18:30:00+01:00",
-  focusMinutes: 449,
-  scatteredMinutes: 120,
-  focusBlocks: [
-    { start: "2026-10-29T08:00:00+01:00", end: "2026-10-29T11:30:00+01:00", category: "code" },
-    { start: "2026-10-29T13:00:00+01:00", end: "2026-10-29T14:00:00+01:00", category: "admin" },
-    { start: "2026-10-29T14:00:00+01:00", end: "2026-10-29T17:00:00+01:00", category: "code" },
-  ],
   categories: [
     { id: "mail", label: "Mail", minutes: 23, t3Projects: [] },
     { id: "code", label: "Code", minutes: 389, t3Projects: ["~/dev/postlude", "~/dev/sp-cli"] },
@@ -37,7 +30,7 @@ export const summary = {
   ],
   pausedMinutes: 0,
   pausedIntervals: [],
-  // A minute away at 09:40, which the morning's focus block spans; 18 minutes of mail, too few for focus, then 7 of admin, and 5 more of mail.
+  // A minute away at 09:40, which the morning's stretch spans; then 18 minutes of mail, 7 of admin, and 5 more of mail.
   timeline: [
     { start: "2026-10-29T08:00:00.000+01:00", end: "2026-10-29T09:40:00.000+01:00", category: "code", project: "~/dev/postlude" },
     { start: "2026-10-29T09:41:00.000+01:00", end: "2026-10-29T11:30:00.000+01:00", category: "code", project: "~/dev/postlude" },

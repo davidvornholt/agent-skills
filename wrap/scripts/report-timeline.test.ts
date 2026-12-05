@@ -24,7 +24,7 @@ const withTimeline = (changes: Partial<Collected["timeline"]>, inputs: Partial<C
 });
 const none = { status: "complete" as const, items: [] };
 const quiet = { appointments: none, landedPrs: none, parts: [] };
-const bare = { status: "complete" as const, pieces: [], focusBlocks: [], windows: [], threads: none, sentMail: { status: "complete" as const, items: [] } };
+const bare = { status: "complete" as const, pieces: [], windows: [], threads: none, sentMail: { status: "complete" as const, items: [] } };
 const thread = (fields: Partial<TimelineThread> & Pick<TimelineThread, "id" | "title">): TimelineThread => ({
   project: "~/dev/postlude",
   category: "code",
@@ -49,7 +49,6 @@ describe("timelineBlock", () => {
     expect(rowsOf(block).map((entry) => entry.label)).toEqual([
       "Parts",
       "Screen time",
-      "Focus",
       "Calendar",
       "Pull requests",
       "Sent mail",
@@ -143,18 +142,6 @@ describe("timelineBlock", () => {
     ]);
     const text = JSON.stringify(block);
     for (const hidden of ["T3 Code (Beta)", "org.example.Mail", "accounts.exe", "<redacted>"]) expect(text).not.toContain(hidden);
-  });
-
-  test("draws the summary's focus blocks in their own row, with their areas and their time at the computer", () => {
-    expect(row(block, "Focus")).toEqual({
-      label: "Focus",
-      total: { minutes: 449 },
-      marks: [
-        { kind: "focus", start: "2026-10-29T08:00:00+01:00", end: "2026-10-29T11:30:00+01:00", area: "Code", minutes: 209 },
-        { kind: "focus", start: "2026-10-29T13:00:00+01:00", end: "2026-10-29T14:00:00+01:00", area: "Admin", minutes: 60 },
-        { kind: "focus", start: "2026-10-29T14:00:00+01:00", end: "2026-10-29T17:00:00+01:00", area: "Code", minutes: 180 },
-      ],
-    });
   });
 
   test(`names at most ${APPS_PER_MARK} apps and ${WINDOWS_PER_MARK} window titles in a mark, those in front longest first`, () => {
@@ -505,7 +492,7 @@ describe("timelineBlock", () => {
 
   test("marks the agent's moments in their own row of the day, after the parts", () => {
     const drawn = timelineBlock(collected, "Timeline", written({ moments: [{ at: at("2026-10-29T14:05:00+01:00"), label: "The parser ships" }] }));
-    expect(drawn.groups[0]?.rows.map((entry) => entry.label)).toEqual(["Parts", "Moments", "Screen time", "Focus"]);
+    expect(drawn.groups[0]?.rows.map((entry) => entry.label)).toEqual(["Parts", "Moments", "Screen time"]);
     expect(row(drawn, "Moments").marks).toEqual([{ kind: "moment", at: "2026-10-29T14:05:00+01:00", label: "The parser ships" }]);
   });
 

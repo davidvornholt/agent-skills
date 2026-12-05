@@ -1,7 +1,5 @@
 // How the report document writes the times and durations that are text, such as a tile's note. Values that are only a number, such as a tile's value, stay numbers for Postlude to write.
 
-import { toBerlinClock } from "./day.ts";
-
 /** Minutes as the report writes them, such as "1 h 5 min". */
 export const minutesText = (minutes: number): string => {
   const whole = Math.round(minutes);
@@ -10,8 +8,6 @@ export const minutesText = (minutes: number): string => {
   if (hours === 0) return `${rest} min`;
   return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
 };
-
-export const clockRange = (startMs: number, endMs: number): string => `${toBerlinClock(startMs)}–${toBerlinClock(endMs)}`;
 
 /** A duration as the report writes it: seconds under a minute, days and hours over a day. */
 export const durationText = (seconds: number): string => {

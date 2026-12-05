@@ -75,6 +75,7 @@ What to write:
 - Say who started each thing: the user by hand, agents the user asked from the desk or the phone, or agents on their own, such as scheduled tasks, the night shift and delegated work. `startedBy` and the message authors tell them apart.
 - Address the user as "you", and write agent work as work they had agents do. Describe windows and sent mail in your own words, and never name an app by its id. Don't invent what happened away from the computer.
 - The report looks back, so nothing in it reads as a to-do for the user.
+- If time that is likely to come back fits none of the areas, suggest a new area for it in a callout at the end of the report.
 
 What shapes the timeline, all optional:
 
@@ -83,7 +84,7 @@ What shapes the timeline, all optional:
 - `areas` moves a window to another area by its exact title, as `reportInputs.parts[].windows` gives it with the area the rules gave it; `reportInputs.unplacedWindows` lists the windows whose time is in no area. Move every window whose area is wrong or missing that you can place.
 - `moments` marks up to 12 turning points on the timeline, such as a decision, a launch, a result or an appointment that mattered, labelled so the user finds them at a glance.
 
-Compose then works out the areas' minutes and the focus blocks again, so the tiles, the figures and the stored metrics follow your areas.
+Compose then works out the areas' minutes again, so the tiles, the figures and the stored metrics follow your areas.
 
 Blocks:
 

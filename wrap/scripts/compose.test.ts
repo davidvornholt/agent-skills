@@ -194,13 +194,10 @@ describe("the agent's lines, areas and moments", () => {
     return timeline?.kind === "timeline" ? timeline.groups.map((group) => [group.title, group.rows.map((row) => row.label)]) : [];
   };
 
-  test("move a window's time to the area the agent gave its title, after which the metrics, parts and focus blocks follow", () => {
+  test("move a window's time to the area the agent gave its title, after which the metrics and parts follow", () => {
     const { collected: day } = corrected({ areas: { "Garden plan - Writer": "admin" } });
     expect(day.dayMetrics).toMatchObject({
       activeMinutes: 569,
-      // The writing, 40 and 30 minutes, now counts as two blocks of admin.
-      focusMinutes: 519,
-      scatteredMinutes: 50,
       categories: [
         { id: "code", minutes: 389 },
         { id: "admin", minutes: 137 },

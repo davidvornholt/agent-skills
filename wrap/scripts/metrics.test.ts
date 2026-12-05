@@ -16,8 +16,6 @@ test("computes every metric of a day with all sources", () => {
       activeMinutes: 569,
       firstActivityAt: "2026-10-29T08:00:00+01:00",
       lastActivityAt: "2026-10-29T18:30:00+01:00",
-      focusMinutes: 449,
-      scatteredMinutes: 120,
       categories: [
         { id: "code", label: "Code", minutes: 389 },
         { id: "admin", label: "Admin", minutes: 67 },
@@ -61,8 +59,6 @@ test("unreachable sources become missing coverage and null numbers, never zero",
   expect(dayMetrics).toMatchObject({
     activeMinutes: null,
     firstActivityAt: null,
-    focusMinutes: null,
-    scatteredMinutes: null,
     categories: [],
     offComputerMinutes: null,
     appointmentMinutes: null,
@@ -95,6 +91,8 @@ describe("activity", () => {
     expect(() => parseSummary({ ...summary, summaryVersion: 9 }, DAY)).toThrow(/summaryVersion 9/);
     // A host whose activity-digest predates pausing the activity log.
     expect(() => parseSummary({ ...summary, summaryVersion: 10 }, DAY)).toThrow(/summaryVersion 10/);
+    // A host whose activity-digest still gives the focus figures.
+    expect(() => parseSummary({ ...summary, summaryVersion: 12 }, DAY)).toThrow(/summaryVersion 12/);
     expect(() => parseSummary(summary, "2026-10-28")).toThrow(/not 2026-10-28/);
     const { dayMetrics, problems } = metrics({ summary: { ok: true, value: { ...summary, summaryVersion: 1 } } });
     expect(dayMetrics.activeMinutes).toBeNull();
@@ -125,7 +123,7 @@ describe("activity", () => {
     expect(() => parseSummary({ ...summary, categories }, DAY)).toThrow(/categories\[0\] needs an id, a label, minutes, and a list of T3 projects/);
   });
 
-  test("reads the timeline and focus blocks as epoch milliseconds", () => {
+  test("reads the timeline as epoch milliseconds", () => {
     const parsed = parseSummary(summary, DAY);
     expect(parsed.timeline[0]).toEqual({
       start: Date.parse("2026-10-29T08:00:00+01:00"),
@@ -134,7 +132,6 @@ describe("activity", () => {
       project: "~/dev/postlude",
     });
     expect(parsed.timeline.at(-1)).toMatchObject({ category: null, project: null });
-    expect(parsed.focusBlocks[0]).toEqual({ start: Date.parse("2026-10-29T08:00:00+01:00"), end: Date.parse("2026-10-29T11:30:00+01:00"), category: "code" });
     expect(() => parseSummary({ ...summary, timeline: undefined }, DAY)).toThrow(/timeline is not a list/);
     expect(() => parseSummary({ ...summary, timeline: [{ ...summary.timeline[0], project: 1 }] }, DAY)).toThrow(/timeline\[0\]\.project/);
   });

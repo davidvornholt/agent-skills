@@ -5,7 +5,7 @@
 import { compareText } from "./compare.ts";
 import { toBerlinClock, toBerlinIso } from "./day.ts";
 import type { Collected } from "./day-report.ts";
-import { clockRange, count, durationText, minutesText } from "./format.ts";
+import { count, durationText, minutesText } from "./format.ts";
 import type { DayMetrics } from "./metrics.ts";
 import {
   type Block,
@@ -81,10 +81,6 @@ export const tiles = (collected: Collected): DataBlocks => {
         kind: "tiles",
         tiles: [
           withNote({ label: "Screen time", value: minutes(metrics.activeMinutes) }, screenNote.length === 0 ? null : screenNote.join(" · ")),
-          withNote(
-            { label: "Focus", value: minutes(metrics.focusMinutes) },
-            metrics.scatteredMinutes === null ? null : `Short stretches: ${minutesText(metrics.scatteredMinutes)}`,
-          ),
           withNote({ label: "Agent time", value: agents === null ? null : { minutes: agents.wallMinutes } }, agentNote),
           withNote({ label: "Prompts", value: prompts === null ? null : { count: prompts.count } }, promptNote),
           withNote(
@@ -116,19 +112,13 @@ const outputFacts = (inputs: ReportInputs): string[] => {
   ].filter((line) => line !== null);
 };
 
-const focusFacts = (inputs: ReportInputs): string[] => {
-  const { focus, split, agents } = inputs.facts;
-  const longest = focus?.longest ?? null;
+const steeringFacts = (inputs: ReportInputs): string[] => {
+  const { split, agents } = inputs.facts;
   const alone =
     split === null || agents === null || agents.wallMinutes === 0
       ? ""
       : ` Of the ${minutesText(agents.wallMinutes)} with an agent running, you had no screen time for ${minutesText(split.agentsAloneMinutes)}.`;
-  return [
-    split === null ? null : `${minutesText(split.t3Minutes)} of your screen time was in T3 Code.${alone}`,
-    focus === null || longest === null
-      ? null
-      : `${count(focus.blocks, "focus block", "focus blocks")}; the longest was ${minutesText(longest.minutes)} on ${longest.area}, ${clockRange(Date.parse(longest.start), Date.parse(longest.end))}.`,
-  ].filter((line) => line !== null);
+  return split === null ? [] : [`${minutesText(split.t3Minutes)} of your screen time was in T3 Code.${alone}`];
 };
 
 const directionFacts = (inputs: ReportInputs): string[] => {
@@ -153,13 +143,13 @@ const efficiencyFacts = (inputs: ReportInputs): string[] => {
   ].filter((line) => line !== null);
 };
 
-/** The day's figures under Output, Focus, Direction and Efficiency. A term shows only when the day's data gives it a line. */
+/** The day's figures under Output, Steering, Direction and Efficiency. A term shows only when the day's data gives it a line. */
 export const figures = (collected: Collected): DataBlocks => {
   const inputs = collected.reportInputs;
   const items = (
     [
       ["Output", outputFacts(inputs)],
-      ["Focus", focusFacts(inputs)],
+      ["Steering", steeringFacts(inputs)],
       ["Direction", directionFacts(inputs)],
       ["Efficiency", efficiencyFacts(inputs)],
     ] as const

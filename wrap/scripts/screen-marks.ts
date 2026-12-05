@@ -1,15 +1,15 @@
-// The timeline's screen row and focus row. The screen row draws the day's screen time as stretches, each in one area and coloured by it, with what each stretch's card says; the focus row draws the focus blocks.
+// The timeline's screen row, which draws the day's screen time as stretches, each in one area and coloured by it, with what each stretch's card says.
 //
-// A stretch starts at a piece of the timeline and takes in each later piece of the same area that starts less than SWITCH_GRACE_MINUTES after the stretch's current end, with whatever lies between: switches too short to draw, which the summary's focus rule passes over too. Time in no area makes stretches the same way, so the stretches never overlap and show the day in the order it went.
+// A stretch starts at a piece of the timeline and takes in each later piece of the same area that starts less than SWITCH_GRACE_MINUTES after the stretch's current end, with whatever lies between: switches too short to draw. Time in no area makes stretches the same way, so the stretches never overlap and show the day in the order it went.
 
 import { compareText } from "./compare.ts";
 import { toBerlinIso } from "./day.ts";
 import { clip, type Interval, totalMs } from "./intervals.ts";
 import type { TimelinePiece } from "./metrics.ts";
-import { label, type ScreenMark, type TimelineMark, type TimelineRow } from "./report-document.ts";
+import { label, type ScreenMark, type TimelineRow } from "./report-document.ts";
 import { projectLabel, type Timeline, threadTitle } from "./timeline.ts";
 
-/** The summary's focus rule passes over a switch away shorter than this, and so does a stretch. */
+/** A stretch passes over a switch away shorter than this. */
 export const SWITCH_GRACE_MINUTES = 2;
 /** What a stretch's card names, those with the most time first, and the least time an app or window needs in the stretch to be named. */
 export const APPS_PER_MARK = 5;
@@ -37,9 +37,6 @@ const ranked = <T extends Interval>(pieces: readonly T[], screen: readonly Inter
     .toSorted(([a, left], [b, right]) => right - left || compareText(a, b))
     .map(([key, ms]) => ({ key, ms }));
 };
-
-/** A focus block's time at the computer, which counts the short switches it spans, as the summary's focus minutes do. */
-export const focusMinutes = (pieces: readonly TimelinePiece[], block: Interval): number => roundMinutes(totalMs(clip(pieces, block)));
 
 export type Stretch = Interval & { readonly category: string | null; readonly pieces: readonly TimelinePiece[] };
 
@@ -106,20 +103,4 @@ export const screenRow = (timeline: Timeline, names: ReadonlyMap<string, string>
     total: { minutes: roundMinutes(totalMs(timeline.pieces)) },
     marks: stretchesOf(timeline.pieces).map((stretch) => screenMark(stretch, timeline, names, areaLabel)),
   };
-};
-
-/** The focus row, with the focus blocks' time at the computer as its total, or null on a day without a focus block. */
-export const focusRow = (timeline: Timeline, areaLabel: (category: string) => string): TimelineRow | null => {
-  if (timeline.focusBlocks.length === 0) return null;
-  const marks = timeline.focusBlocks.map(
-    (block): TimelineMark => ({
-      kind: "focus",
-      start: toBerlinIso(block.start),
-      end: toBerlinIso(block.end),
-      area: label(areaLabel(block.category)),
-      minutes: focusMinutes(timeline.pieces, block),
-    }),
-  );
-  const focusMs = timeline.focusBlocks.reduce((sum, block) => sum + totalMs(clip(timeline.pieces, block)), 0);
-  return { label: "Focus", total: { minutes: roundMinutes(focusMs) }, marks };
 };

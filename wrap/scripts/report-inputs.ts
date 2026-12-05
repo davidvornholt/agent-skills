@@ -2,7 +2,6 @@ import { compareText } from "./compare.ts";
 import { type DayWindow, eventOnDay, journalDayAt, toBerlinDate, toBerlinIso } from "./day.ts";
 import { type Interval, totalMinutes, totalMs } from "./intervals.ts";
 import type { WindowPiece } from "./metrics.ts";
-import { focusMinutes } from "./screen-marks.ts";
 import type { CalendarEvent, Sources, SpData, SpTask } from "./sources.ts";
 import {
   buildParts,
@@ -61,10 +60,6 @@ export type Facts = {
   readonly split: { readonly t3Minutes: number; readonly agentsAloneMinutes: number } | null;
   /** The time the user paused the activity log on every host, which is neither screen time nor time away; null when screen time wasn't available. */
   readonly pausedMinutes: number | null;
-  readonly focus: {
-    readonly blocks: number;
-    readonly longest: { readonly minutes: number; readonly start: string; readonly end: string; readonly area: string } | null;
-  } | null;
   /** Super Productivity tasks due on the day, and how many of them were done by its end. */
   readonly dueToday: { readonly count: number; readonly done: number } | null;
   readonly promptsByArea: readonly { readonly area: string; readonly prompts: number }[];
@@ -287,10 +282,6 @@ const facts = (window: DayWindow, sources: Sources, timeline: Timeline, windows:
   for (const thread of threads)
     if (thread.prompts.length > 0) byArea.set(areaLabel(thread.category), (byArea.get(areaLabel(thread.category)) ?? 0) + thread.prompts.length);
   const followUps = threads.flatMap((thread) => followUpSeconds(thread, window, timeline.paused));
-  // A focus block's minutes are its time at the computer, as the summary and the timeline's cards count them.
-  const longest = timeline.focusBlocks
-    .map((block) => ({ ...block, minutes: focusMinutes(timeline.pieces, block) }))
-    .toSorted((a, b) => b.minutes - a.minutes || a.start - b.start)[0];
   const dueToday = sources.sp.ok ? sources.sp.value.tasks.filter((task) => spDueDay(task) === window.day && !spWontDoBy(task, window.endMs)) : null;
   return {
     prompts: t3
@@ -320,16 +311,6 @@ const facts = (window: DayWindow, sources: Sources, timeline: Timeline, windows:
             threads.flatMap((thread) => thread.runs),
           ),
     pausedMinutes: timeline.status === "missing" ? null : totalMinutes(timeline.paused),
-    focus:
-      timeline.status === "missing"
-        ? null
-        : {
-            blocks: timeline.focusBlocks.length,
-            longest:
-              longest === undefined
-                ? null
-                : { minutes: longest.minutes, start: toBerlinIso(longest.start), end: toBerlinIso(longest.end), area: areaLabel(longest.category) },
-          },
     dueToday: dueToday === null ? null : { count: dueToday.length, done: dueToday.filter((task) => spDoneBy(task, window.endMs)).length },
     promptsByArea: [...byArea].map(([area, count]) => ({ area, prompts: count })).toSorted((a, b) => b.prompts - a.prompts || compareText(a.area, b.area)),
   };
