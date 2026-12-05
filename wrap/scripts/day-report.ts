@@ -69,7 +69,7 @@ const pauses = (window: DayWindow, sources: Sources): Interval[] | null => {
   }
 };
 
-/** The parts of the run outside the pauses: the run itself when no pause overlaps it, so the times keep their spelling and collecting the day again gives the same sources. */
+/** The parts of the run outside the pauses: the run itself when no pause overlaps it, so its times keep their spelling. */
 const withoutPauses = (run: T3Run, paused: readonly Interval[]): T3Run[] => {
   const start = Date.parse(run.start);
   const end = Date.parse(run.end);
