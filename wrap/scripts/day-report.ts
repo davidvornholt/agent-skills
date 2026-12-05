@@ -1,3 +1,4 @@
+import { type Corrections, correctedSummary, NO_CORRECTIONS } from "./areas.ts";
 import { buildConversations, type Conversation } from "./conversations.ts";
 import type { DayWindow } from "./day.ts";
 import { clip, type Interval, subtract } from "./intervals.ts";
@@ -17,6 +18,45 @@ export type Collected = {
   readonly timeline: Timeline;
   /** Why a source is missing or partial, for the agent; never stored. */
   readonly problems: readonly string[];
+  /** What collect read, without the paused time and the nightly threads, so compose can collect the day again with the agent's corrections without reading anything twice, and the file holds nothing the user kept out of the log. */
+  readonly sources: Sources;
+};
+
+/**
+ * Threads the user never wants in the report: the life repository's curator and its consolidation, which a timer starts every night whether or not they find anything. Their runs before dawn would also stretch the timeline's axis.
+ */
+const IGNORED_THREAD = /^Life (curator|consolidation) \d{4}-\d{2}-\d{2}$/;
+
+/** The sources without the threads the user never wants in the report, and their runs, prompts and messages. */
+export const withoutIgnored = (sources: Sources): Sources => {
+  if (!sources.t3.ok) return sources;
+  const t3 = sources.t3.value;
+  const ignored = new Set(t3.dayThreads.filter((thread) => IGNORED_THREAD.test(thread.title)).map((thread) => thread.id));
+  const kept = ({ threadId }: { readonly threadId: string }) => !ignored.has(threadId);
+  return {
+    ...sources,
+    t3: {
+      ok: true,
+      value: {
+        threads: t3.threads.filter((thread) => !IGNORED_THREAD.test(thread.title)),
+        dayThreads: t3.dayThreads.filter((thread) => !ignored.has(thread.id)),
+        runs: t3.runs.filter(kept),
+        prompts: t3.prompts.filter(kept),
+        messages: t3.messages.filter(kept),
+      },
+    },
+  };
+};
+
+/** The sources with the summary's window time moved to the areas the windows showed (see areas.ts). A summary that can't be read stays as it is, for metrics.ts to report. */
+const corrected = (window: DayWindow, sources: Sources, corrections: Corrections): Sources => {
+  if (!sources.summary.ok) return sources;
+  const threads = sources.t3.ok ? sources.t3.value.dayThreads : [];
+  try {
+    return { ...sources, summary: { ok: true, value: correctedSummary(sources.summary.value, window.day, threads, corrections) } };
+  } catch {
+    return sources;
+  }
 };
 
 /** The journal day's pauses of the activity log, which hold even when no host could be read, or null when the summary can't be read. */
@@ -68,10 +108,12 @@ export const withoutPaused = (window: DayWindow, sources: Sources): Sources => {
   };
 };
 
-export const buildCollected = (window: DayWindow, read: Sources): Collected => {
-  const sources = withoutPaused(window, read);
+/** The collected day. corrections holds the wrapping agent's corrections of areas, which compose passes when it collects the day again. */
+export const buildCollected = (window: DayWindow, read: Sources, corrections: Corrections = NO_CORRECTIONS): Collected => {
+  const kept = withoutIgnored(withoutPaused(window, read));
+  const sources = corrected(window, kept, corrections);
   const { dayMetrics, problems } = computeDayMetrics(window, sources);
-  const timeline = buildTimeline(window, sources);
+  const timeline = buildTimeline(window, sources, corrections);
   const reportInputs = buildReportInputs(window, sources, timeline);
   const listProblems = [
     ...(sources.closedPrs.ok ? [] : [`Pull requests closed without merging unavailable: ${sources.closedPrs.error}`]),
@@ -90,5 +132,6 @@ export const buildCollected = (window: DayWindow, read: Sources): Collected => {
     conversations: buildConversations(window, sources.t3, partBounds(window, timeline)),
     timeline,
     problems: [...problems, ...listProblems],
+    sources: kept,
   };
 };

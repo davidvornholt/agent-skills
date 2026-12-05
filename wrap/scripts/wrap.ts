@@ -9,7 +9,7 @@ import { METRICS_VERSION } from "./metrics.ts";
 
 const USAGE = `Usage:
   wrap.ts collect [YYYY-MM-DD]                    Read every source for the journal day (default: the current one) and print the metrics and report lists as JSON.
-  wrap.ts compose <collected.json> --model <id>   Read the report as JSON on stdin, {"threads": {"<thread id>": "<name>", ...}, "blocks": [<block>, ...]} as SKILL.md describes, and print the stdin for \`postlude agent-area check|put <day>\`.
+  wrap.ts compose <collected.json> --model <id>   Read the report as JSON on stdin, as SKILL.md describes, and print the stdin for \`postlude agent-area check|put <day>\`.
   wrap.ts t3 <YYYY-MM-DD>                         Print this machine's T3 Code threads, and the day's threads with their runs, prompts, messages and pull requests, as JSON (collect runs it on the z890 over SSH).`;
 
 class UsageError extends Error {}
@@ -42,8 +42,7 @@ const main = async (args: readonly string[]): Promise<string> => {
     if (file === undefined || file.startsWith("--") || model === undefined || model.trim() === "" || rest.length !== 3) {
       throw new UsageError("compose takes the collected file and --model <id>.");
     }
-    const collected = parseCollected(JSON.parse(await Bun.file(file).text()));
-    const reportDocument = composeDocument(await Bun.stdin.text(), collected);
+    const { reportDocument, collected } = composeDocument(await Bun.stdin.text(), parseCollected(JSON.parse(await Bun.file(file).text())));
     return JSON.stringify(agentAreaPayload(collected, reportDocument, model.trim()));
   }
   if (command === "t3") {

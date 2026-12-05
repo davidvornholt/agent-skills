@@ -18,6 +18,8 @@ import {
   type Timeline,
   type TimelineThread,
   UNCATEGORISED,
+  type UnplacedWindow,
+  unplacedWindows,
 } from "./timeline.ts";
 
 /** A thread counts as open for several days once it was created this many days before the end of the journal day. */
@@ -69,7 +71,11 @@ export type Facts = {
 };
 
 export type ReportInputs = {
+  /** The areas screen time and threads go to, in the summary's order. The parts give each thread's and window's area by id. */
+  readonly areas: readonly { readonly id: string; readonly label: string }[];
   readonly parts: readonly DayPart[];
+  /** The user's own windows whose time went to no area, which the parts list only when they were among a part's longest. */
+  readonly unplacedWindows: readonly UnplacedWindow[];
   readonly handedOffTasks: List<{ readonly title: string; readonly project: string | null; readonly doneAt: string } & InPart>;
   readonly settledThreads: List<{ readonly title: string; readonly project: string; readonly settledAt: string } & InPart>;
   readonly openThreads: List<{ readonly title: string; readonly project: string; readonly openSince: string }>;
@@ -405,7 +411,9 @@ export const buildReportInputs = (window: DayWindow, sources: Sources, timeline:
   };
   const windows = dayWindows(window, sources);
   return {
+    areas: Object.entries(timeline.categoryLabels).map(([id, label]) => ({ id, label })),
     parts: buildParts(timeline, bounds, moments(placed), windows),
+    unplacedWindows: unplacedWindows(windows, timeline.pieces),
     ...placed,
     sentMail: sentMail(window, sources, bounds),
     openThreads: openThreads(sources.t3, window),

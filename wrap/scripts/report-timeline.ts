@@ -3,8 +3,7 @@
 import { compareText } from "./compare.ts";
 import { toBerlinIso } from "./day.ts";
 import type { Collected } from "./day-report.ts";
-import { type Interval, totalMinutes, totalMs, union } from "./intervals.ts";
-import type { TimelinePiece } from "./metrics.ts";
+import { type Interval, totalMs, union } from "./intervals.ts";
 import { cardSummary } from "./pr-summary.ts";
 import {
   LABEL_MAX_LENGTH,
@@ -18,33 +17,31 @@ import {
   type TimelineMark,
   type TimelineRow,
 } from "./report-document.ts";
-import { areaMarks } from "./screen-marks.ts";
+import { focusRow, screenRow } from "./screen-marks.ts";
 import { projectLabel, type TimelineThread, threadTitle, UNCATEGORISED } from "./timeline.ts";
 
-/** The threads drawn as rows of their own per area, those with the most prompts and then the most agent time; the rest share one row. */
+/** The threads outside the agent's lines of work drawn as rows of their own per area, those with the most prompts and then the most agent time; the rest share one row. */
 export const THREADS_PER_AREA = 5;
+
+/** A line of work the agent named: threads that served one goal, drawn as one row under their area. area is an area id, or null for threads in none. */
+export type Line = { readonly name: string; readonly area: string | null; readonly threads: readonly string[] };
+
+/** A moment the agent picked to mark on the timeline, with a short label. */
+export type KeyMoment = { readonly at: number; readonly label: string };
+
+/** What the agent wrote that the timeline shows: the parts' titles in order, its names for threads by id, its lines of work, and its moments. */
+export type Written = {
+  readonly titles: readonly string[];
+  readonly names: ReadonlyMap<string, string>;
+  readonly lines: readonly Line[];
+  readonly moments: readonly KeyMoment[];
+};
+
 const iso = (ms: number): string => toBerlinIso(ms);
 const span = (interval: Interval) => ({ start: iso(interval.start), end: iso(interval.end) });
 
 const areaLabel = (collected: Collected, category: string | null): string =>
   category === null ? UNCATEGORISED : (collected.timeline.categoryLabels[category] ?? category);
-
-const areaGroup = (collected: Collected, names: ReadonlyMap<string, string>): TimelineGroup => {
-  const { pieces } = collected.timeline;
-  const byCategory = new Map<string | null, TimelinePiece[]>();
-  for (const piece of pieces) byCategory.set(piece.category, [...(byCategory.get(piece.category) ?? []), piece]);
-  const rows = [...byCategory]
-    .map(([category, intervals]) => ({ category, intervals, label: areaLabel(collected, category), minutes: totalMinutes(intervals) }))
-    .toSorted((a, b) => Number(a.category === null) - Number(b.category === null) || b.minutes - a.minutes || compareText(a.label, b.label))
-    .map(
-      ({ category, intervals, label: area, minutes }): TimelineRow => ({
-        label: label(area),
-        total: { minutes },
-        marks: areaMarks({ category, pieces: intervals, areaLabel: (other) => areaLabel(collected, other) }, collected.timeline, names),
-      }),
-    );
-  return { title: "Your screen time by area", rows };
-};
 
 const pullRequestRef = (pr: Collected["reportInputs"]["landedPrs"]["items"][number]): PullRequestRef => ({
   repository: repositoryName(pr),
@@ -90,8 +87,6 @@ const eventGroup = (collected: Collected): TimelineGroup => {
   return { title: "Appointments, pull requests and mail", rows };
 };
 
-type Landed = TimelineThread["pullRequests"][number];
-
 type Placed = { readonly ref: PullRequestRef; readonly mergedAt: number };
 
 /**
@@ -112,15 +107,21 @@ const splitRun = (run: Interval, placed: readonly Placed[]): TimelineMark[] => {
   });
 };
 
-/** Each pull request goes to the last run that started by the time it merged, or to the first run when none had. A run with more pull requests than Postlude takes is split at merge times. */
-const runMarks = (runs: readonly Interval[], landed: readonly Landed[], refs: ReadonlyMap<string, PullRequestRef>): TimelineMark[] => {
-  const joined = union(runs);
+/**
+ * The threads' runs, joined where they overlap. Each pull request goes to the run of its own thread that started last by the time it merged, or to the thread's first run when none had, and so to the joined run that holds it; one whose thread didn't run is only in the row of pull requests. A run with more pull requests than Postlude takes is split at merge times.
+ */
+const runMarks = (threads: readonly TimelineThread[], refs: ReadonlyMap<string, PullRequestRef>): TimelineMark[] => {
+  const joined = union(threads.flatMap((thread) => thread.runs));
   const byRun = joined.map((): Placed[] => []);
-  for (const pr of landed) {
-    const ref = refs.get(`${pr.repository}#${pr.number}`);
-    if (ref === undefined) continue;
-    const at = joined.findLastIndex((run) => run.start <= pr.mergedAt);
-    byRun[Math.max(at, 0)]?.push({ ref, mergedAt: pr.mergedAt });
+  for (const thread of threads) {
+    const own = thread.runs.toSorted((a, b) => a.start - b.start);
+    for (const pr of thread.pullRequests) {
+      const ref = refs.get(`${pr.repository}#${pr.number}`);
+      if (ref === undefined) continue;
+      const run = own.findLast((candidate) => candidate.start <= pr.mergedAt) ?? own[0];
+      if (run === undefined) continue;
+      byRun[joined.findLastIndex((candidate) => candidate.start <= run.start)]?.push({ ref, mergedAt: pr.mergedAt });
+    }
   }
   return joined.flatMap((run, index): TimelineMark[] => {
     const placed = byRun[index] ?? [];
@@ -130,11 +131,7 @@ const runMarks = (runs: readonly Interval[], landed: readonly Landed[], refs: Re
 };
 
 const threadMarks = (threads: readonly TimelineThread[], refs: ReadonlyMap<string, PullRequestRef>): TimelineMark[] => [
-  ...runMarks(
-    threads.flatMap((thread) => thread.runs),
-    threads.flatMap((thread) => thread.pullRequests),
-    refs,
-  ),
+  ...runMarks(threads, refs),
   ...threads
     .flatMap((thread) => thread.prompts)
     .toSorted((a, b) => a.at - b.at)
@@ -154,44 +151,54 @@ const namesOf = (names: readonly string[]): string => {
   return label(text(shown));
 };
 
+/** A row of threads: one of the agent's lines of work, or a thread outside them, with the agent's name for it where it gave one and the T3 title in its note, so the thread can still be found in T3 Code. */
+type ThreadRow = { readonly name: string | undefined; readonly threads: readonly TimelineThread[] };
+
 /**
- * One group per area, in the order of the screen time rows, so a thread sits under the screen time its project got. A row shows the agent's name for a thread where it gave one, and its note the T3 title, so the thread can still be found in T3 Code.
+ * One group per area, in the summary's order of areas and with threads in no area last, so a thread sits under the area its screen time went to. Each of the agent's lines of work is a row, and each other thread one too, up to THREADS_PER_AREA per area, in the order they started; the rest share a last row.
  */
-const threadGroups = (collected: Collected, areaOrder: readonly string[], names: ReadonlyMap<string, string>): TimelineGroup[] => {
+const lineGroups = (collected: Collected, written: Written): TimelineGroup[] => {
   const refs = new Map(collected.reportInputs.landedPrs.items.map((pr) => [`${pr.repository}#${pr.number}`, pullRequestRef(pr)]));
-  const byArea = new Map<string, TimelineThread[]>();
-  for (const thread of collected.timeline.threads.items) {
-    const area = areaLabel(collected, thread.category);
-    byArea.set(area, [...(byArea.get(area) ?? []), thread]);
-  }
-  const rank = (area: string) =>
-    area === UNCATEGORISED ? Number.POSITIVE_INFINITY : areaOrder.indexOf(area) === -1 ? areaOrder.length : areaOrder.indexOf(area);
-  return [...byArea]
-    .toSorted(([a], [b]) => rank(a) - rank(b) || compareText(a, b))
-    .map(([area, threads]) => {
-      const ranked = threads.toSorted(
-        (a, b) => b.prompts.length - a.prompts.length || totalMs(b.runs) - totalMs(a.runs) || compareText(a.title, b.title) || compareText(a.id, b.id),
-      );
-      const shown = ranked.slice(0, THREADS_PER_AREA).toSorted((a, b) => firstActivity(a) - firstActivity(b) || compareText(a.id, b.id));
-      const rest = ranked.slice(THREADS_PER_AREA);
-      const rows: TimelineRow[] = shown.map((thread) => {
-        const name = names.get(thread.id);
-        const project = projectLabel(thread.project);
+  const { names, lines } = written;
+  const threads = new Map(collected.timeline.threads.items.map((thread) => [thread.id, thread]));
+  const inLine = new Set(lines.flatMap((line) => line.threads));
+  const nameOf = (thread: TimelineThread) => names.get(thread.id) ?? threadTitle(thread);
+  const order = [...Object.keys(collected.timeline.categoryLabels), null];
+  return order.flatMap((category): TimelineGroup[] => {
+    const area = areaLabel(collected, category);
+    const colour = category === null ? {} : { area: label(area) };
+    const ranked = collected.timeline.threads.items
+      .filter((thread) => thread.category === category && !inLine.has(thread.id))
+      .toSorted((a, b) => b.prompts.length - a.prompts.length || totalMs(b.runs) - totalMs(a.runs) || compareText(a.title, b.title) || compareText(a.id, b.id));
+    const rest = ranked.slice(THREADS_PER_AREA);
+    const entries: ThreadRow[] = [
+      ...lines.filter((line) => line.area === category).map((line) => ({ name: line.name, threads: line.threads.flatMap((id) => threads.get(id) ?? []) })),
+      ...ranked.slice(0, THREADS_PER_AREA).map((thread) => ({ name: names.get(thread.id), threads: [thread] })),
+    ].filter((entry) => entry.threads.length > 0);
+    const start = (entry: ThreadRow) => Math.min(...entry.threads.map(firstActivity));
+    const rows = entries
+      .toSorted((a, b) => start(a) - start(b) || compareText(a.threads[0]?.id ?? "", b.threads[0]?.id ?? ""))
+      .map(({ name, threads: own }): TimelineRow => {
+        const only = own.length === 1 ? (own[0] as TimelineThread) : undefined;
+        const title = only === undefined ? undefined : threadTitle(only);
+        const project = only === undefined ? undefined : projectLabel(only.project);
         return {
-          label: label(name ?? threadTitle(thread)),
-          note: label(name === undefined ? project : `${threadTitle(thread)} · ${project}`),
-          marks: threadMarks([thread], refs),
+          label: label(name ?? title ?? ""),
+          note: only === undefined ? namesOf(own.map(nameOf)) : label(name === undefined ? (project ?? "") : `${title} · ${project}`),
+          ...colour,
+          marks: threadMarks(own, refs),
         };
       });
-      if (rest.length > 0) {
-        rows.push({
-          label: rest.length === 1 ? "One other thread" : `${rest.length} other threads`,
-          note: namesOf(rest.map((thread) => names.get(thread.id) ?? threadTitle(thread))),
-          marks: threadMarks(rest, refs),
-        });
-      }
-      return { title: label(`Threads · ${area}`), rows };
-    });
+    if (rest.length > 0) {
+      rows.push({
+        label: rest.length === 1 ? "One other thread" : `${rest.length} other threads`,
+        note: namesOf(rest.map(nameOf)),
+        ...colour,
+        marks: threadMarks(rest, refs),
+      });
+    }
+    return rows.length === 0 ? [] : [{ title: label(area), rows }];
+  });
 };
 
 const markTime = (mark: TimelineMark): number => Date.parse("at" in mark ? mark.at : mark.start);
@@ -224,28 +231,29 @@ const notesOf = (collected: Collected): string[] =>
     collected.timeline.sentMail.status === "partial" ? "Some mailboxes could not be read in full, so some sent mail may be missing." : null,
   ].filter((line) => line !== null);
 
-/** The day's timeline, under its heading. titles holds the agent's title for each part, in order, and names its names for threads, by id. */
-export const timelineBlock = (collected: Collected, heading: string, titles: readonly string[], names: ReadonlyMap<string, string>): TimelineBlock => {
-  const areas = areaGroup(collected, names);
+/** The day's timeline, under its heading, with what the agent wrote for it. */
+export const timelineBlock = (collected: Collected, heading: string, written: Written): TimelineBlock => {
+  const labelOf = (category: string) => areaLabel(collected, category);
   const parts: TimelineRow = {
     label: "Parts",
     marks: collected.reportInputs.parts.map((part, index): TimelineMark => {
-      const title = titles[index];
+      const title = written.titles[index];
       return { kind: "part", start: part.start, end: part.end, number: index + 1, ...(title === undefined ? {} : { title }) };
     }),
   };
-  const groups = [
-    { title: "The day in parts", rows: parts.marks.length > 0 ? [parts] : [] },
-    areas,
-    eventGroup(collected),
-    ...threadGroups(
-      collected,
-      areas.rows.map((row) => row.label),
-      names,
-    ),
-  ]
+  const moments: TimelineRow = {
+    label: "Moments",
+    marks: written.moments.map((moment): TimelineMark => ({ kind: "moment", at: iso(moment.at), label: label(moment.label) })),
+  };
+  const day = [parts, moments, screenRow(collected.timeline, written.names, labelOf), focusRow(collected.timeline, labelOf)].filter(
+    (row): row is TimelineRow => row !== null && row.marks.length > 0,
+  );
+  const groups = [{ title: "The day", rows: day }, eventGroup(collected), ...lineGroups(collected, written)]
     .filter((group) => group.rows.length > 0)
     .map((group) => ({ ...group, rows: group.rows.flatMap(fitRow) }));
+  // Every area, also those without time today, so each keeps its colour from day to day; only a timeline that names one needs them.
+  const named = groups.some((group) => group.rows.some((entry) => entry.area !== undefined || entry.marks.some((mark) => "area" in mark)));
+  const areas = named ? Object.values(collected.timeline.categoryLabels).map((area) => label(area)) : [];
   const notes = notesOf(collected);
-  return { kind: "timeline", heading, groups, ...(notes.length === 0 ? {} : { notes }) };
+  return { kind: "timeline", heading, ...(areas.length === 0 ? {} : { areas }), groups, ...(notes.length === 0 ? {} : { notes }) };
 };

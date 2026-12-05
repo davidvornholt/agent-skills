@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { toBerlinIso } from "./day.ts";
 import { buildCollected, type Collected } from "./day-report.ts";
 import { LABEL_MAX_LENGTH, PULL_REQUESTS_PER_RUN, type TimelineBlock, type TimelineMark } from "./report-document.ts";
-import { THREADS_PER_AREA, timelineBlock } from "./report-timeline.ts";
-import { APPS_PER_MARK, FOCUS_MIN_MINUTES, SWITCH_GRACE_MINUTES, THREADS_PER_MARK, WINDOWS_PER_MARK } from "./screen-marks.ts";
+import { THREADS_PER_AREA, timelineBlock, type Written } from "./report-timeline.ts";
+import { APPS_PER_MARK, SWITCH_GRACE_MINUTES, THREADS_PER_MARK, WINDOWS_PER_MARK } from "./screen-marks.ts";
 import { sources, WINDOW } from "./testing/fixtures.ts";
 import type { ScreenWindow, TimelineThread } from "./timeline.ts";
 
@@ -11,10 +11,11 @@ const collected = buildCollected(WINDOW, sources);
 const TITLES = ["The parser", "Tidying tests"];
 const NAMES = new Map([["t-tidy", "Task tool tests"]]);
 const NO_NAMES = new Map<string, string>();
+const written = (fields: Partial<Written> = {}): Written => ({ titles: [], names: NO_NAMES, lines: [], moments: [], ...fields });
 const at = (iso: string) => Date.parse(iso);
 const iso = (ms: number) => toBerlinIso(ms);
 
-const block = timelineBlock(collected, "Timeline", TITLES, NAMES);
+const block = timelineBlock(collected, "Timeline", written({ titles: TITLES, names: NAMES }));
 
 const withTimeline = (changes: Partial<Collected["timeline"]>, inputs: Partial<Collected["reportInputs"]> = {}): Collected => ({
   ...collected,
@@ -42,21 +43,13 @@ const row = (drawn: TimelineBlock, label: string) => {
 const marksOf = (drawn: TimelineBlock, kind: TimelineMark["kind"]) => rowsOf(drawn).flatMap((entry) => entry.marks.filter((mark) => mark.kind === kind));
 
 describe("timelineBlock", () => {
-  test("has the parts, a row per area, the calendar, pull requests and mail, and each area's threads", () => {
+  test("has the day's rows, the calendar, pull requests and mail, and a group of threads per area", () => {
     expect(block.heading).toBe("Timeline");
-    expect(block.groups.map((group) => group.title)).toEqual([
-      "The day in parts",
-      "Your screen time by area",
-      "Appointments, pull requests and mail",
-      "Threads · Code",
-      "Threads · Not categorised",
-    ]);
+    expect(block.groups.map((group) => group.title)).toEqual(["The day", "Appointments, pull requests and mail", "Code", "Not categorised"]);
     expect(rowsOf(block).map((entry) => entry.label)).toEqual([
       "Parts",
-      "Code",
-      "Admin",
-      "Mail",
-      "Not categorised",
+      "Screen time",
+      "Focus",
       "Calendar",
       "Pull requests",
       "Sent mail",
@@ -69,6 +62,10 @@ describe("timelineBlock", () => {
     // A thread the agent named keeps its T3 title in the note, so it can still be found in T3 Code.
     expect(row(block, "Task tool tests").note).toBe("Tidy tests · sp-cli");
     expect(row(block, "Fix the parser").note).toBe("postlude");
+    // Every area, in the summary's order, so each keeps its colour; a thread row takes its area's, and threads in no area none.
+    expect(block.areas).toEqual(["Mail", "Code", "Admin"]);
+    expect(row(block, "Fix the parser").area).toBe("Code");
+    expect(row(block, "Night build").area).toBeUndefined();
   });
 
   test("numbers the parts, with the agent's titles and the parts' times", () => {
@@ -78,59 +75,63 @@ describe("timelineBlock", () => {
     expect(row(block, "Parts").marks[0]).toMatchObject({ start: "2026-10-29T04:00:00+01:00", end: "2026-10-29T13:00:00+01:00" });
   });
 
-  test("gives each stretch of screen time its minutes, apps, projects, prompted threads, window titles, and whether it counted as focus", () => {
-    expect(row(block, "Code").total).toEqual({ minutes: 389 });
-    expect(row(block, "Code").marks).toEqual([
+  test("draws the screen time in one row of stretches, each in one area, with its minutes, apps, projects, prompted threads and window titles", () => {
+    expect(row(block, "Screen time").total).toEqual({ minutes: 569 });
+    expect(row(block, "Screen time").marks).toEqual([
       // A minute away at 09:40 lies inside the stretch, so it has a minute less on screen than its span.
       {
         kind: "screen",
         start: "2026-10-29T08:00:00+01:00",
         end: "2026-10-29T11:30:00+01:00",
+        area: "Code",
         minutes: 209,
         apps: [{ name: "T3 Code", minutes: 209 }],
         projects: ["postlude"],
         threads: ["Fix the parser"],
-        focus: { status: "counted", start: "2026-10-29T08:00:00+01:00", end: "2026-10-29T11:30:00+01:00", minutes: 209 },
       },
-      {
-        kind: "screen",
-        start: "2026-10-29T14:00:00+01:00",
-        end: "2026-10-29T17:00:00+01:00",
-        minutes: 180,
-        apps: [{ name: "T3 Code", minutes: 180 }],
-        projects: ["sp-cli"],
-        threads: ["Task tool tests"],
-        focus: { status: "counted", start: "2026-10-29T14:00:00+01:00", end: "2026-10-29T17:00:00+01:00", minutes: 180 },
-      },
-      { kind: "focus", start: "2026-10-29T08:00:00+01:00", end: "2026-10-29T11:30:00+01:00", minutes: 209 },
-      { kind: "focus", start: "2026-10-29T14:00:00+01:00", end: "2026-10-29T17:00:00+01:00", minutes: 180 },
-    ]);
-    // Seven minutes of admin end the first stretch of mail at 18 minutes, short of focus. The calculator was in front for exactly a minute, and the redacted window is left out.
-    expect(row(block, "Mail").marks).toEqual([
+      // The calculator was in front for exactly a minute.
       {
         kind: "screen",
         start: "2026-10-29T11:30:00+01:00",
         end: "2026-10-29T11:48:00+01:00",
+        area: "Mail",
         minutes: 18,
         apps: [
           { name: "Mail", minutes: 17 },
           { name: "Calculator", minutes: 1 },
         ],
         windows: ["Inbox - Mail", "Split the bill - Calculator"],
-        focus: { status: "short", minutes: 18, needs: FOCUS_MIN_MINUTES },
       },
+      // Seven minutes of admin are too long to pass over, so they keep a stretch of their own, and the redacted window in it is left out.
+      { kind: "screen", start: "2026-10-29T11:48:00+01:00", end: "2026-10-29T11:55:00+01:00", area: "Admin", minutes: 7 },
       {
         kind: "screen",
         start: "2026-10-29T11:55:00+01:00",
         end: "2026-10-29T12:00:00+01:00",
+        area: "Mail",
         minutes: 5,
         apps: [{ name: "Mail", minutes: 5 }],
         windows: ["Inbox - Mail"],
-        focus: { status: "short", minutes: 5, needs: FOCUS_MIN_MINUTES },
       },
-    ]);
-    // A window with a redacted title is left out with its app, and time in no area never counts as focus.
-    expect(row(block, "Not categorised").marks).toEqual([
+      {
+        kind: "screen",
+        start: "2026-10-29T13:00:00+01:00",
+        end: "2026-10-29T14:00:00+01:00",
+        area: "Admin",
+        minutes: 60,
+        apps: [{ name: "Accounts", minutes: 60 }],
+      },
+      {
+        kind: "screen",
+        start: "2026-10-29T14:00:00+01:00",
+        end: "2026-10-29T17:00:00+01:00",
+        area: "Code",
+        minutes: 180,
+        apps: [{ name: "T3 Code", minutes: 180 }],
+        projects: ["sp-cli"],
+        threads: ["Task tool tests"],
+      },
+      // Time in no area has no area; a window with a redacted title is left out with its app.
       {
         kind: "screen",
         start: "2026-10-29T17:00:00+01:00",
@@ -138,11 +139,22 @@ describe("timelineBlock", () => {
         minutes: 90,
         apps: [{ name: "Writer", minutes: 70 }],
         windows: ["Garden plan - Writer"],
-        focus: { status: "noArea" },
       },
     ]);
     const text = JSON.stringify(block);
     for (const hidden of ["T3 Code (Beta)", "org.example.Mail", "accounts.exe", "<redacted>"]) expect(text).not.toContain(hidden);
+  });
+
+  test("draws the summary's focus blocks in their own row, with their areas and their time at the computer", () => {
+    expect(row(block, "Focus")).toEqual({
+      label: "Focus",
+      total: { minutes: 449 },
+      marks: [
+        { kind: "focus", start: "2026-10-29T08:00:00+01:00", end: "2026-10-29T11:30:00+01:00", area: "Code", minutes: 209 },
+        { kind: "focus", start: "2026-10-29T13:00:00+01:00", end: "2026-10-29T14:00:00+01:00", area: "Admin", minutes: 60 },
+        { kind: "focus", start: "2026-10-29T14:00:00+01:00", end: "2026-10-29T17:00:00+01:00", area: "Code", minutes: 180 },
+      ],
+    });
   });
 
   test(`names at most ${APPS_PER_MARK} apps and ${WINDOWS_PER_MARK} window titles in a mark, those in front longest first`, () => {
@@ -154,78 +166,61 @@ describe("timelineBlock", () => {
       title: `Window ${index + 1}`,
     }));
     const pieces = [{ start: nine, end: nine + 3_600_000, category: "code", project: null }];
-    const drawn = timelineBlock(withTimeline({ ...bare, pieces, windows }, quiet), "Timeline", [], NO_NAMES);
+    const drawn = timelineBlock(withTimeline({ ...bare, pieces, windows }, quiet), "Timeline", written());
     expect(marksOf(drawn, "screen")).toEqual([
       {
         kind: "screen",
         start: "2026-10-29T09:00:00+01:00",
         end: "2026-10-29T10:00:00+01:00",
+        area: "Code",
         minutes: 60,
         apps: [6, 5, 4, 3, 2].map((number) => ({ name: `App ${number}`, minutes: number })),
         windows: ["Window 6", "Window 5", "Window 4"],
-        // An hour, but the summary has no focus block for it.
-        focus: { status: "notCounted" },
       },
     ]);
   });
 
-  test(`joins a row's screen time across gaps shorter than ${SWITCH_GRACE_MINUTES} minutes, and counts only the screen time`, () => {
+  test(`joins an area's screen time across switches shorter than ${SWITCH_GRACE_MINUTES} minutes, and counts only its own time`, () => {
     const nine = at("2026-10-29T09:00:00+01:00");
-    // Forty pieces of half a minute, one minute apart.
-    const short = Array.from({ length: 40 }, (_, index) => ({ start: nine + index * 90_000, end: nine + index * 90_000 + 30_000 }));
+    // Forty pieces of half a minute, one minute apart, every second gap filled with half a minute of mail.
+    const short = Array.from({ length: 40 }, (_, index) => ({ start: nine + index * 90_000, end: nine + index * 90_000 + 30_000, category: "code" }));
+    const mail = Array.from({ length: 20 }, (_, index) => ({ start: nine + index * 180_000 + 30_000, end: nine + index * 180_000 + 60_000, category: "mail" }));
     // Begins exactly that gap after the last short piece ends, so it stays a mark of its own.
-    const apart = { start: at("2026-10-29T09:59:00+01:00") + SWITCH_GRACE_MINUTES * 60_000, end: at("2026-10-29T10:05:00+01:00") };
-    const pieces = [...short, apart].map((piece) => ({ ...piece, category: "code", project: "~/dev/postlude" }));
-    const drawn = timelineBlock(withTimeline({ ...bare, pieces }, quiet), "Timeline", [], NO_NAMES);
+    const apart = { start: at("2026-10-29T09:59:00+01:00") + SWITCH_GRACE_MINUTES * 60_000, end: at("2026-10-29T10:05:00+01:00"), category: "code" };
+    const pieces = [...short, ...mail, apart].map((piece) => ({ ...piece, project: "~/dev/postlude" })).toSorted((a, b) => a.start - b.start);
+    const drawn = timelineBlock(withTimeline({ ...bare, pieces }, quiet), "Timeline", written());
     expect(marksOf(drawn, "screen")).toEqual([
-      {
-        kind: "screen",
-        start: "2026-10-29T09:00:00+01:00",
-        end: "2026-10-29T09:59:00+01:00",
-        minutes: 20,
-        projects: ["postlude"],
-        focus: { status: "short", minutes: 20, needs: FOCUS_MIN_MINUTES },
-      },
-      {
-        kind: "screen",
-        start: "2026-10-29T10:01:00+01:00",
-        end: "2026-10-29T10:05:00+01:00",
-        minutes: 4,
-        projects: ["postlude"],
-        focus: { status: "short", minutes: 4, needs: FOCUS_MIN_MINUTES },
-      },
+      { kind: "screen", start: "2026-10-29T09:00:00+01:00", end: "2026-10-29T09:59:00+01:00", area: "Code", minutes: 20, projects: ["postlude"] },
+      { kind: "screen", start: "2026-10-29T10:01:00+01:00", end: "2026-10-29T10:05:00+01:00", area: "Code", minutes: 4, projects: ["postlude"] },
     ]);
   });
 
-  test("says a stretch counted as focus only where the summary has a focus block, and why not where it doesn't", () => {
-    const piece = (start: string, end: string, category: string) => ({
+  test(`draws a switch to another area of ${SWITCH_GRACE_MINUTES} minutes or more as a stretch of its own`, () => {
+    const piece = (start: string, end: string, category: string | null) => ({
       start: at(`2026-10-29T${start}:00+01:00`),
       end: at(`2026-10-29T${end}:00+01:00`),
       category,
       project: null,
     });
-    const block = (start: string, end: string, category: string) => ({
-      start: at(`2026-10-29T${start}:00+01:00`),
-      end: at(`2026-10-29T${end}:00+01:00`),
-      category,
-    });
-    const focusOf = (pieces: ReturnType<typeof piece>[], focusBlocks: ReturnType<typeof block>[], label: string) =>
-      timelineBlock(withTimeline({ ...bare, pieces, focusBlocks, categoryLabels: { code: "Code", mail: "Mail" } }, quiet), "Timeline", [], NO_NAMES)
-        .groups.flatMap((group) => group.rows)
-        .filter((entry) => entry.label === label)
-        .flatMap((entry) => entry.marks.flatMap((mark) => (mark.kind === "screen" ? [mark.focus] : [])));
-    // A minute of mail inside a focus block on code, then 30 more: the summary's scan resumed after the code block, so only the mail after it counted.
-    const pieces = [piece("09:00", "09:30", "code"), piece("09:30", "09:31", "mail"), piece("09:31", "09:32", "code"), piece("09:32", "10:02", "mail")];
-    expect(focusOf(pieces, [block("09:00", "09:32", "code"), block("09:32", "10:02", "mail")], "Mail")).toEqual([
-      { status: "counted", start: "2026-10-29T09:32:00+01:00", end: "2026-10-29T10:02:00+01:00", minutes: 30 },
+    const pieces = [
+      piece("09:00", "09:30", "code"),
+      piece("09:30", "09:32", "mail"),
+      piece("09:32", "10:00", "code"),
+      piece("10:00", "10:01", null),
+      piece("10:01", "10:30", "code"),
+    ];
+    const drawn = timelineBlock(withTimeline({ ...bare, pieces }, quiet), "Timeline", written());
+    expect(
+      marksOf(drawn, "screen").map((mark) => (mark.kind === "screen" ? [mark.start.slice(11, 16), mark.end.slice(11, 16), mark.area, mark.minutes] : [])),
+    ).toEqual([
+      ["09:00", "09:30", "Code", 30],
+      ["09:30", "09:32", "Mail", 2],
+      // The minute in no area is passed over.
+      ["09:32", "10:30", "Code", 57],
     ]);
-    // Long enough, but the summary has no block of its own: its start counted toward the code block.
-    expect(focusOf(pieces, [block("09:00", "09:32", "code")], "Mail")).toEqual([{ status: "notCounted", within: "Code" }]);
-    // Without any block there, the card claims no reason it can't show.
-    expect(focusOf(pieces, [], "Mail")).toEqual([{ status: "notCounted" }]);
   });
 
-  test(`names the threads of the row's area prompted in a stretch, at most ${THREADS_PER_MARK}, and counts the rest`, () => {
+  test(`names the threads of the stretch's area prompted in it, at most ${THREADS_PER_MARK}, and counts the rest`, () => {
     const nine = at("2026-10-29T09:00:00+01:00");
     const pieces = [{ start: nine, end: nine + 3_600_000, category: "code", project: null }];
     const items = [
@@ -235,7 +230,11 @@ describe("timelineBlock", () => {
       thread({ id: "t-home", title: "Garden", category: "home", prompts: [{ at: nine, fromPhone: false }] }),
       thread({ id: "t-later", title: "Later", prompts: [{ at: nine + 7_200_000, fromPhone: false }] }),
     ];
-    const drawn = timelineBlock(withTimeline({ ...bare, pieces, threads: { status: "complete", items } }, quiet), "Timeline", [], new Map([["t-0", "First"]]));
+    const drawn = timelineBlock(
+      withTimeline({ ...bare, pieces, threads: { status: "complete", items } }, quiet),
+      "Timeline",
+      written({ names: new Map([["t-0", "First"]]) }),
+    );
     expect(marksOf(drawn, "screen")[0]).toMatchObject({ threads: ["First", "Thread 2", "Thread 3", "Thread 4", "Thread 5"], moreThreads: 2 });
   });
 
@@ -268,8 +267,7 @@ describe("timelineBlock", () => {
         },
       ),
       "Timeline",
-      [],
-      NO_NAMES,
+      written(),
     );
     expect(row(drawn, "Untitled thread").note).toBe("postlude");
     // Merged before any run had started, so it goes to the first.
@@ -308,8 +306,7 @@ describe("timelineBlock", () => {
           { ...quiet, landedPrs },
         ),
         "Timeline",
-        [],
-        NO_NAMES,
+        written(),
       );
       return row(drawn, "Night shift").marks.flatMap((mark) => (mark.kind === "run" ? [mark] : []));
     };
@@ -371,7 +368,7 @@ describe("timelineBlock", () => {
     const busy = (count: number, fields: Partial<TimelineThread> = {}) =>
       thread({ id: "busy", title: "Busy thread", runs: [run], prompts: prompts(count), ...fields });
     const draw = (items: readonly TimelineThread[], inputs: Partial<Collected["reportInputs"]> = quiet) =>
-      rowsOf(timelineBlock(withTimeline({ ...bare, threads: { status: "complete", items } }, inputs), "Timeline", [], NO_NAMES));
+      rowsOf(timelineBlock(withTimeline({ ...bare, threads: { status: "complete", items } }, inputs), "Timeline", written()));
 
     test("draws it as consecutive rows of at most that many, the earliest marks first, and drops none", () => {
       const rows = draw([busy(POSTLUDE_LIMIT + 1)]);
@@ -432,12 +429,84 @@ describe("timelineBlock", () => {
         category: "code",
         project: null,
       }));
-      const rows = rowsOf(timelineBlock(withTimeline({ ...bare, pieces }, quiet), "Timeline", [], NO_NAMES));
+      const rows = rowsOf(timelineBlock(withTimeline({ ...bare, pieces }, quiet), "Timeline", written()));
       expect(rows.map((entry) => [entry.label, entry.total, entry.marks.length])).toEqual([
-        ["Code (1 of 2)", { minutes: POSTLUDE_LIMIT + 1 }, POSTLUDE_LIMIT],
-        ["Code (2 of 2)", undefined, 1],
+        ["Screen time (1 of 2)", { minutes: POSTLUDE_LIMIT + 1 }, POSTLUDE_LIMIT],
+        ["Screen time (2 of 2)", undefined, 1],
       ]);
     });
+  });
+
+  test("draws each line of work as one row under the area the agent gave it, with all its threads' marks and their names in its note", () => {
+    const drawn = timelineBlock(
+      collected,
+      "Timeline",
+      written({
+        names: NAMES,
+        lines: [
+          { name: "Release", area: "admin", threads: ["t-night", "t-deploy"] },
+          { name: "Tests", area: "code", threads: ["t-tidy", "t-docs"] },
+        ],
+      }),
+    );
+    expect(drawn.groups.slice(2).map((group) => [group.title, group.rows.map((entry) => entry.label)])).toEqual([
+      ["Code", ["Fix the parser", "Tests"]],
+      ["Admin", ["Release"]],
+    ]);
+    expect(row(drawn, "Release")).toMatchObject({ note: "Night build; Watch the deploy", area: "Admin" });
+    expect(row(drawn, "Tests").note).toBe("Task tool tests; Write docs");
+    // The docs thread's run lies within the first run of the tidy thread, so the row joins them.
+    expect(row(drawn, "Tests").marks).toEqual([
+      { kind: "run", start: "2026-10-29T15:00:00+01:00", end: "2026-10-29T15:40:00+01:00" },
+      {
+        kind: "run",
+        start: "2026-10-29T15:45:00+01:00",
+        end: "2026-10-29T16:00:00+01:00",
+        pullRequests: [{ repository: "sp-cli", number: 7, title: "Afternoon" }],
+      },
+      { kind: "prompt", at: "2026-10-29T14:50:00+01:00" },
+      { kind: "prompt", at: "2026-10-29T15:45:00+01:00" },
+    ]);
+  });
+
+  test("puts a pull request on its own thread's run, also when a line draws another thread's run between that run and the merge", () => {
+    const landed = { repository: "davidvornholt/postlude", number: 12, mergedAt: at("2026-10-29T09:30:00+01:00") };
+    const items = [
+      thread({ id: "a", title: "A", runs: [{ start: at("2026-10-29T09:00:00+01:00"), end: at("2026-10-29T09:10:00+01:00") }], pullRequests: [landed] }),
+      thread({ id: "b", title: "B", runs: [{ start: at("2026-10-29T09:20:00+01:00"), end: at("2026-10-29T09:25:00+01:00") }] }),
+    ];
+    const drawn = timelineBlock(
+      withTimeline({ ...bare, threads: { status: "complete", items } }, { ...quiet, landedPrs: collected.reportInputs.landedPrs }),
+      "Timeline",
+      written({ lines: [{ name: "Both", area: "code", threads: ["a", "b"] }] }),
+    );
+    expect(row(drawn, "Both").marks).toEqual([
+      {
+        kind: "run",
+        start: "2026-10-29T09:00:00+01:00",
+        end: "2026-10-29T09:10:00+01:00",
+        pullRequests: [{ repository: "postlude", number: 12, title: "Start of day" }],
+      },
+      { kind: "run", start: "2026-10-29T09:20:00+01:00", end: "2026-10-29T09:25:00+01:00" },
+    ]);
+    // A thread that only got a prompt puts its pull request on no run, but the row of pull requests still has it.
+    const prompted = [
+      thread({ id: "a", title: "A", prompts: [{ at: at("2026-10-29T09:05:00+01:00"), fromPhone: false }], pullRequests: [landed] }),
+      thread({ id: "b", title: "B", runs: [{ start: at("2026-10-29T09:20:00+01:00"), end: at("2026-10-29T09:25:00+01:00") }] }),
+    ];
+    const unrun = timelineBlock(
+      withTimeline({ ...bare, threads: { status: "complete", items: prompted } }, { ...quiet, landedPrs: collected.reportInputs.landedPrs }),
+      "Timeline",
+      written({ lines: [{ name: "Both", area: "code", threads: ["a", "b"] }] }),
+    );
+    expect(marksOf(unrun, "run")).toEqual([{ kind: "run", start: "2026-10-29T09:20:00+01:00", end: "2026-10-29T09:25:00+01:00" }]);
+    expect(row(unrun, "Pull requests").marks).toHaveLength(2);
+  });
+
+  test("marks the agent's moments in their own row of the day, after the parts", () => {
+    const drawn = timelineBlock(collected, "Timeline", written({ moments: [{ at: at("2026-10-29T14:05:00+01:00"), label: "The parser ships" }] }));
+    expect(drawn.groups[0]?.rows.map((entry) => entry.label)).toEqual(["Parts", "Moments", "Screen time", "Focus"]);
+    expect(row(drawn, "Moments").marks).toEqual([{ kind: "moment", at: "2026-10-29T14:05:00+01:00", label: "The parser ships" }]);
   });
 
   test(`draws the ${THREADS_PER_AREA} threads of an area with the most prompts, in order of their first activity, and the rest in one row named by its threads`, () => {
@@ -450,7 +519,11 @@ describe("timelineBlock", () => {
         prompts: Array.from({ length: THREADS_PER_AREA + 2 - index }, (_, prompt) => ({ at: nine - index * 600_000 + prompt * 60_000, fromPhone: false })),
       }),
     );
-    const drawn = timelineBlock(withTimeline({ ...bare, threads: { status: "complete", items } }, quiet), "Timeline", [], new Map([["t-6", "Garden"]]));
+    const drawn = timelineBlock(
+      withTimeline({ ...bare, threads: { status: "complete", items } }, quiet),
+      "Timeline",
+      written({ names: new Map([["t-6", "Garden"]]) }),
+    );
     expect(rowsOf(drawn).map((entry) => entry.label)).toEqual(["Thread E", "Thread D", "Thread C", "Thread B", "Thread A", "2 other threads"]);
     expect(row(drawn, "2 other threads").note).toBe("Thread F; Garden");
   });
@@ -463,7 +536,7 @@ describe("timelineBlock", () => {
         prompts: [{ at: at("2026-10-29T09:00:00+01:00"), fromPhone: false }],
       }),
     );
-    const drawn = timelineBlock(withTimeline({ ...bare, threads: { status: "complete", items } }, quiet), "Timeline", [], NO_NAMES);
+    const drawn = timelineBlock(withTimeline({ ...bare, threads: { status: "complete", items } }, quiet), "Timeline", written());
     const note = row(drawn, "20 other threads").note ?? "";
     expect(note.length).toBeLessThanOrEqual(LABEL_MAX_LENGTH);
     expect(note).toMatch(/^A thread with a rather long title, number \d+; .*; and \d+ more$/);
@@ -498,13 +571,13 @@ describe("timelineBlock", () => {
       "Some computers' activity wasn't fully read, so some screen time may be missing.",
       "Some mailboxes could not be read in full, so some sent mail may be missing.",
     ]);
-    const missing = timelineBlock(withTimeline({ ...bare, status: "missing", threads: { status: "missing", items: [] } }, quiet), "On the clock", [], NO_NAMES);
+    const missing = timelineBlock(withTimeline({ ...bare, status: "missing", threads: { status: "missing", items: [] } }, quiet), "On the clock", written());
     expect(missing).toEqual({
       kind: "timeline",
       heading: "On the clock",
       groups: [],
       notes: ["Screen activity was not available.", "T3 Code was not available, so its threads are missing."],
     });
-    expect(timelineBlock(withTimeline(bare, quiet), "Timeline", [], NO_NAMES)).toEqual({ kind: "timeline", heading: "Timeline", groups: [] });
+    expect(timelineBlock(withTimeline(bare, quiet), "Timeline", written())).toEqual({ kind: "timeline", heading: "Timeline", groups: [] });
   });
 });

@@ -13,6 +13,9 @@ import {
   partAt,
   partBounds,
   type Timeline,
+  UNPLACED_WINDOW_MIN_MINUTES,
+  UNPLACED_WINDOWS,
+  unplacedWindows,
 } from "./timeline.ts";
 
 const at = (clock: string): number => Date.parse(`2026-10-29T${clock}:00+01:00`);
@@ -66,6 +69,45 @@ describe("parts", () => {
   });
 });
 
+describe("unplaced windows", () => {
+  const window = (start: string, end: string, app: string | null, title: string | null): WindowPiece => ({ start: at(start), end: at(end), app, title });
+  const pieces = [{ ...piece("09:00", "10:00"), category: null }, piece("10:00", "11:00")];
+
+  test("add up the time each of the user's own windows spent in no area, and leave out T3 Code's, redacted and untitled ones", () => {
+    expect(
+      unplacedWindows(
+        [
+          window("09:00", "09:10", "org.example.Notes", "Seed list"),
+          window("09:10", "09:20", "t3code", "postlude / Fix the parser"),
+          window("09:20", "09:30", "org.example.Browser", "<redacted>"),
+          window("09:30", "09:40", "accounts.exe", null),
+          // Ten minutes in no area and the rest in an area.
+          window("09:50", "10:30", "org.example.Notes", "Seed list"),
+          window("09:40", "09:49", "org.example.Browser", "Shop"),
+          // A glance too short to list.
+          { start: at("09:49"), end: at("09:49") + 30_000, app: "org.example.Browser", title: "Glance" },
+        ],
+        pieces,
+      ),
+    ).toEqual([
+      { app: "org.example.Notes", title: "Seed list", minutes: 20 },
+      { app: "org.example.Browser", title: "Shop", minutes: 9 },
+    ]);
+  });
+
+  test(`list at most ${UNPLACED_WINDOWS}, with at least ${UNPLACED_WINDOW_MIN_MINUTES} minute each, the most time first`, () => {
+    const many = Array.from({ length: UNPLACED_WINDOWS + 2 }, (_, index) => {
+      const start = at("09:00") + index * 100_000;
+      return { start, end: start + 59_000 + index * 1000, app: "org.example.Notes", title: `Page ${index}` };
+    });
+    const listed = unplacedWindows(many, pieces);
+    expect(listed).toHaveLength(UNPLACED_WINDOWS);
+    expect(listed[0]?.title).toBe(`Page ${UNPLACED_WINDOWS + 1}`);
+    // The first was in front for less than a minute.
+    expect(listed.map((entry) => entry.title)).not.toContain("Page 0");
+  });
+});
+
 describe("part windows", () => {
   const window = (start: string, end: string, app: string | null, title: string | null): WindowPiece => ({ start: at(start), end: at(end), app, title });
   const windows = (pieces: readonly WindowPiece[]) => {
@@ -80,7 +122,10 @@ describe("part windows", () => {
         window("09:40", "09:50", "org.example.Notes", "Seed list"),
         window("13:50", "14:20", "org.example.Notes", "Seed list"),
       ]),
-    ).toEqual([[{ app: "org.example.Notes", title: "Seed list", minutes: 40 }], [{ app: "org.example.Notes", title: "Seed list", minutes: 20 }]]);
+    ).toEqual([
+      [{ app: "org.example.Notes", title: "Seed list", area: "code", minutes: 40 }],
+      [{ app: "org.example.Notes", title: "Seed list", area: "code", minutes: 20 }],
+    ]);
   });
 
   test(`list the ${PART_WINDOWS} windows in front longest`, () => {
@@ -106,7 +151,7 @@ describe("part windows", () => {
     });
     // One second short of the minimum rounds up to it, so only a comparison before rounding leaves it out.
     const [listed] = windows([lasting("09:00", PART_WINDOW_MIN_MINUTES * 60 - 1, "Short note"), lasting("09:10", PART_WINDOW_MIN_MINUTES * 60, "Long note")]);
-    expect(listed).toEqual([{ app: "org.example.Notes", title: "Long note", minutes: PART_WINDOW_MIN_MINUTES }]);
+    expect(listed).toEqual([{ app: "org.example.Notes", title: "Long note", area: "code", minutes: PART_WINDOW_MIN_MINUTES }]);
   });
 
   test("leave out T3 Code's and redacted windows, and moments with no window in front, but keep a known app without a title", () => {
@@ -121,8 +166,8 @@ describe("part windows", () => {
       window("09:55", "10:00", null, "Untitled"),
     ]);
     expect(listed).toEqual([
-      { app: null, title: "Untitled", minutes: 5 },
-      { app: "accounts.exe", title: null, minutes: 5 },
+      { app: null, title: "Untitled", area: "code", minutes: 5 },
+      { app: "accounts.exe", title: null, area: "code", minutes: 5 },
     ]);
   });
 
@@ -221,13 +266,13 @@ describe("part threads", () => {
     const built = buildTimeline(WINDOW, sources);
     const [first, second] = buildParts(built, partBounds(WINDOW, built), [], []).map((part) => part.threads);
     expect(first).toEqual([
-      { id: "t-parser", title: "Fix the parser", project: "postlude", prompts: 2, agentMinutes: 80 },
-      { id: "t-night", title: "Night build", project: "nix-config", prompts: 0, agentMinutes: 30 },
+      { id: "t-parser", title: "Fix the parser", project: "postlude", area: "code", prompts: 2, agentMinutes: 80 },
+      { id: "t-night", title: "Night build", project: "nix-config", area: null, prompts: 0, agentMinutes: 30 },
     ]);
     expect(second).toEqual([
-      { id: "t-tidy", title: "Tidy tests", project: "sp-cli", prompts: 2, agentMinutes: 55 },
-      { id: "t-deploy", title: "Watch the deploy", project: "nix-config", prompts: 0, agentMinutes: 60 },
-      { id: "t-docs", title: "Write docs", project: "sp-cli", prompts: 0, agentMinutes: 10 },
+      { id: "t-tidy", title: "Tidy tests", project: "sp-cli", area: "code", prompts: 2, agentMinutes: 55 },
+      { id: "t-deploy", title: "Watch the deploy", project: "nix-config", area: null, prompts: 0, agentMinutes: 60 },
+      { id: "t-docs", title: "Write docs", project: "sp-cli", area: "code", prompts: 0, agentMinutes: 10 },
     ]);
   });
 

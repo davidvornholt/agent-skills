@@ -13,6 +13,13 @@ const inputs = (changes: Partial<Sources> = {}) => {
 
 test("builds the parts and lists of a day with all sources", () => {
   expect(inputs()).toEqual({
+    areas: [
+      { id: "mail", label: "Mail" },
+      { id: "code", label: "Code" },
+      { id: "admin", label: "Admin" },
+    ],
+    // The redacted window and the moments with no window in front have no title to place.
+    unplacedWindows: [{ app: "org.example.Writer", title: "Garden plan - Writer", minutes: 70 }],
     parts: [
       {
         // The pull request at the start of the day and the run clipped to it come before the screen time, and lunch runs until the next part.
@@ -35,11 +42,11 @@ test("builds the parts and lists of a day with all sources", () => {
           { project: "nix-config", screenMinutes: 0, agentMinutes: 30 },
         ],
         threads: [
-          { id: "t-parser", title: "Fix the parser", project: "postlude", prompts: 2, agentMinutes: 80 },
-          { id: "t-night", title: "Night build", project: "nix-config", prompts: 0, agentMinutes: 30 },
+          { id: "t-parser", title: "Fix the parser", project: "postlude", area: "code", prompts: 2, agentMinutes: 80 },
+          { id: "t-night", title: "Night build", project: "nix-config", area: null, prompts: 0, agentMinutes: 30 },
         ],
         // Without T3 Code's own windows, redacted ones, and the calculator's single minute; the mail windows add up across the redacted one.
-        windows: [{ app: "org.example.Mail", title: "Inbox - Mail", minutes: 22 }],
+        windows: [{ app: "org.example.Mail", title: "Inbox - Mail", area: "mail", minutes: 22 }],
       },
       {
         // A task done just before the end of the journal day, and the night train clipped to it.
@@ -61,14 +68,14 @@ test("builds the parts and lists of a day with all sources", () => {
           { project: "nix-config", screenMinutes: 0, agentMinutes: 60 },
         ],
         threads: [
-          { id: "t-tidy", title: "Tidy tests", project: "sp-cli", prompts: 2, agentMinutes: 55 },
-          { id: "t-deploy", title: "Watch the deploy", project: "nix-config", prompts: 0, agentMinutes: 60 },
-          { id: "t-docs", title: "Write docs", project: "sp-cli", prompts: 0, agentMinutes: 10 },
+          { id: "t-tidy", title: "Tidy tests", project: "sp-cli", area: "code", prompts: 2, agentMinutes: 55 },
+          { id: "t-deploy", title: "Watch the deploy", project: "nix-config", area: null, prompts: 0, agentMinutes: 60 },
+          { id: "t-docs", title: "Write docs", project: "sp-cli", area: "code", prompts: 0, agentMinutes: 10 },
         ],
         windows: [
-          { app: "org.example.Writer", title: "Garden plan - Writer", minutes: 70 },
+          { app: "org.example.Writer", title: "Garden plan - Writer", area: null, minutes: 70 },
           // A Windows program has no title.
-          { app: "accounts.exe", title: null, minutes: 60 },
+          { app: "accounts.exe", title: null, area: "admin", minutes: 60 },
         ],
       },
     ],

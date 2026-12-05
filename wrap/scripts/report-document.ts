@@ -21,45 +21,40 @@ export type TileValue = { readonly minutes: number } | { readonly count: number 
 
 export type PullRequestRef = { readonly repository: string; readonly number: number; readonly title: string };
 
-/**
- * Whether a stretch of screen time counted as focus by the activity summary's rule. counted gives the summary's focus block within it, with its minutes at the computer; short the stretch's minutes at the computer, which fall short of needs; noArea is a stretch in no area, which never counts; notCounted a stretch that didn't count although it was long enough, because its start counted toward a focus block of the area named in within.
- */
-export type ScreenFocus =
-  | { readonly status: "counted"; readonly start: string; readonly end: string; readonly minutes: number }
-  | { readonly status: "short"; readonly minutes: number; readonly needs: number }
-  | { readonly status: "noArea" }
-  | { readonly status: "notCounted"; readonly within?: string };
-
 export type ScreenMark = {
   readonly kind: "screen";
   readonly start: string;
   readonly end: string;
-  /** The row's screen time inside the stretch, without the gaps it joins. */
+  /** The stretch's area, one of the block's areas; a stretch without one is time in no area. */
+  readonly area?: string;
+  /** The area's screen time inside the stretch, without the gaps it joins. */
   readonly minutes: number;
   readonly apps?: readonly { readonly name: string; readonly minutes: number }[];
   /** The T3 projects the stretch went to, most time first. */
   readonly projects?: readonly string[];
-  /** The threads of the row's area the user prompted in the stretch, the first prompted first, and how many more there were. */
+  /** The threads of the stretch's area the user prompted in it, the first prompted first, and how many more there were. */
   readonly threads?: readonly string[];
   readonly moreThreads?: number;
   /** The titles of the user's own windows in front longest, at most three. */
   readonly windows?: readonly string[];
-  readonly focus?: ScreenFocus;
 };
 
 export type TimelineMark =
   | { readonly kind: "part"; readonly start: string; readonly end: string; readonly number: number; readonly title?: string }
   | ScreenMark
-  | { readonly kind: "focus"; readonly start: string; readonly end: string; readonly minutes: number }
+  | { readonly kind: "focus"; readonly start: string; readonly end: string; readonly area?: string; readonly minutes: number }
   | { readonly kind: "run"; readonly start: string; readonly end: string; readonly pullRequests?: readonly PullRequestRef[] }
   | { readonly kind: "prompt"; readonly at: string; readonly fromPhone?: true }
   | { readonly kind: "appointment"; readonly start: string; readonly end: string; readonly title: string }
   | ({ readonly kind: "pullRequest"; readonly at: string; readonly summary?: string } & PullRequestRef)
-  | { readonly kind: "mail"; readonly at: string; readonly mailbox: string; readonly subject?: string };
+  | { readonly kind: "mail"; readonly at: string; readonly mailbox: string; readonly subject?: string }
+  | { readonly kind: "moment"; readonly at: string; readonly label: string };
 
 export type TimelineRow = {
   readonly label: string;
   readonly note?: string;
+  /** The area whose colour the row's marks take, one of the block's areas. */
+  readonly area?: string;
   readonly total?: { readonly minutes: number };
   readonly marks: readonly TimelineMark[];
 };
@@ -69,6 +64,8 @@ export type TimelineGroup = { readonly title: string; readonly rows: readonly Ti
 export type TimelineBlock = {
   readonly kind: "timeline";
   readonly heading: string;
+  /** Every area of the activity summary, in its order, which gives each area its colour; marks and rows name them. */
+  readonly areas?: readonly string[];
   readonly groups: readonly TimelineGroup[];
   readonly notes?: readonly string[];
 };
