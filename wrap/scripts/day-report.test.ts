@@ -51,6 +51,26 @@ test("leaves out the T3 Code messages in a pause, whoever wrote them, and the th
   expect(buildCollected(WINDOW, paused.sources)).toEqual(paused);
 });
 
+test("leaves out the agent run time in a pause, and keeps the rest of a run that crosses one", () => {
+  // Over the middle of the tidy thread's first run, from 14:00 to 14:40 UTC, and over the docs thread's only run.
+  const paused = pausedAt({ start: "2026-10-29T15:15:00.000+01:00", end: "2026-10-29T15:35:00.000+01:00" });
+  const pause = { start: Date.parse("2026-10-29T14:15:00.000Z"), end: Date.parse("2026-10-29T14:35:00.000Z") };
+  const overlapsPause = (run: { readonly start: number; readonly end: number }) => run.start < pause.end && run.end > pause.start;
+
+  if (!paused.sources.t3.ok) throw new Error("The fixture has T3 Code.");
+  expect(paused.sources.t3.value.runs.filter((run) => run.threadId === "t-tidy")).toEqual([
+    { threadId: "t-tidy", start: "2026-10-29T14:00:00.000Z", end: "2026-10-29T14:15:00.000Z" },
+    { threadId: "t-tidy", start: "2026-10-29T14:35:00.000Z", end: "2026-10-29T14:40:00.000Z" },
+    { threadId: "t-tidy", start: "2026-10-29T14:45:00.000Z", end: "2026-10-29T15:00:00.000Z" },
+  ]);
+  expect(paused.timeline.threads.items.flatMap((thread) => thread.runs).filter(overlapsPause)).toEqual([]);
+  const tidyAgentMinutes = (collected: typeof full) =>
+    collected.reportInputs.parts.flatMap((part) => part.threads).find((thread) => thread.id === "t-tidy")?.agentMinutes;
+  expect(tidyAgentMinutes(full)).toBe(55);
+  expect(tidyAgentMinutes(paused)).toBe(35);
+  expect(buildCollected(WINDOW, paused.sources)).toEqual(paused);
+});
+
 test("leaves out the prompts in a pause, and a thread with no prompt or run outside one", () => {
   // Over the prompts and runs of the tidy and docs threads.
   const paused = pausedAt({ start: "2026-10-29T14:45:00.000+01:00", end: "2026-10-29T16:05:00.000+01:00" });
@@ -78,4 +98,13 @@ test("leaves out T3 Code when the summary, which holds the pauses, can't be read
   expect(unread.problems).toContain(
     "T3 Code unavailable: left out, because the activity summary, which says when the activity log was paused, couldn't be read",
   );
+});
+
+test("counts no reply after a run that a pause cut short, because the agent may have finished inside the pause", () => {
+  // Over the end of the tidy thread's run, which finished at 14:40 UTC, five minutes before the user's next prompt in it.
+  const paused = pausedAt({ start: "2026-10-29T15:15:00.000+01:00", end: "2026-10-29T15:42:00.000+01:00" });
+
+  // Five minutes in the tidy thread and ten in the parser thread.
+  expect(full.reportInputs.facts.followUp).toEqual({ medianSeconds: 450, count: 2 });
+  expect(paused.reportInputs.facts.followUp).toEqual({ medianSeconds: 600, count: 1 });
 });

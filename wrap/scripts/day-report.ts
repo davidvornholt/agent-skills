@@ -4,7 +4,7 @@ import type { DayWindow } from "./day.ts";
 import { clip, type Interval, subtract } from "./intervals.ts";
 import { computeDayMetrics, type DayMetrics, parseSummary } from "./metrics.ts";
 import { buildReportInputs, type List, type ReportInputs } from "./report-inputs.ts";
-import type { Sources } from "./sources.ts";
+import type { Sources, T3Run } from "./sources.ts";
 import { buildTimeline, partBounds, type Timeline } from "./timeline.ts";
 
 export type Collected = {
@@ -69,8 +69,18 @@ const pauses = (window: DayWindow, sources: Sources): Interval[] | null => {
   }
 };
 
+/** The parts of the run outside the pauses: the run itself when no pause overlaps it, so its times keep their spelling. */
+const withoutPauses = (run: T3Run, paused: readonly Interval[]): T3Run[] => {
+  const start = Date.parse(run.start);
+  const end = Date.parse(run.end);
+  const pieces = subtract([{ start, end }], paused);
+  const [only] = pieces;
+  if (pieces.length === 1 && only?.start === start && only.end === end) return [run];
+  return pieces.map((piece) => ({ threadId: run.threadId, start: new Date(piece.start).toISOString(), end: new Date(piece.end).toISOString() }));
+};
+
 /**
- * The sources without what happened in T3 Code while the user paused the activity log: the prompts and messages in a pause, whoever wrote them, the threads settled in one, a first prompt in one, and the day threads with no prompt or run in the journal day outside the pauses. Without the pauses, T3 Code is left out.
+ * The sources without what happened in T3 Code while the user paused the activity log: the agent run time, prompts and messages in a pause, whoever wrote them, the threads settled in one, a first prompt in one, and the day threads with no prompt or run in the journal day outside the pauses. Without the pauses, T3 Code is left out.
  */
 export const withoutPaused = (window: DayWindow, sources: Sources): Sources => {
   if (!sources.t3.ok) return sources;
@@ -85,10 +95,11 @@ export const withoutPaused = (window: DayWindow, sources: Sources): Sources => {
   };
   const t3 = sources.t3.value;
   const prompts = t3.prompts.filter((prompt) => !inPause(prompt.at));
+  const runs = t3.runs.flatMap((run) => withoutPauses(run, paused));
   const day = { start: window.startMs, end: window.endMs };
   const outside = new Set([
     ...prompts.map((prompt) => prompt.threadId),
-    ...t3.runs.filter((run) => subtract(clip([{ start: Date.parse(run.start), end: Date.parse(run.end) }], day), paused).length > 0).map((run) => run.threadId),
+    ...runs.filter((run) => clip([{ start: Date.parse(run.start), end: Date.parse(run.end) }], day).length > 0).map((run) => run.threadId),
   ]);
   const kept = ({ threadId }: { readonly threadId: string }) => outside.has(threadId);
   return {
@@ -100,7 +111,7 @@ export const withoutPaused = (window: DayWindow, sources: Sources): Sources => {
         dayThreads: t3.dayThreads
           .filter((thread) => outside.has(thread.id))
           .map((thread) => (inPause(thread.firstPromptAt) ? { ...thread, firstPromptAt: null } : thread)),
-        runs: t3.runs.filter(kept),
+        runs: runs.filter(kept),
         prompts: prompts.filter(kept),
         messages: t3.messages.filter((message) => kept(message) && !inPause(message.at)),
       },
