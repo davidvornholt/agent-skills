@@ -13,6 +13,9 @@ import {
   partAt,
   partBounds,
   type Timeline,
+  UNPLACED_WINDOW_MIN_MINUTES,
+  UNPLACED_WINDOWS,
+  unplacedWindows,
 } from "./timeline.ts";
 
 const at = (clock: string): number => Date.parse(`2026-10-29T${clock}:00+01:00`);
@@ -63,6 +66,45 @@ describe("parts", () => {
     expect(partAt(bounds, WINDOW.endMs - 1)).toBe(1);
     expect(partAt(bounds, WINDOW.endMs)).toBeNull();
     expect(partAt([], at("12:00"))).toBeNull();
+  });
+});
+
+describe("unplaced windows", () => {
+  const window = (start: string, end: string, app: string | null, title: string | null): WindowPiece => ({ start: at(start), end: at(end), app, title });
+  const pieces = [{ ...piece("09:00", "10:00"), category: null }, piece("10:00", "11:00")];
+
+  test("add up the time each of the user's own windows spent in no area, and leave out T3 Code's, redacted and untitled ones", () => {
+    expect(
+      unplacedWindows(
+        [
+          window("09:00", "09:10", "org.example.Notes", "Seed list"),
+          window("09:10", "09:20", "t3code", "postlude / Fix the parser"),
+          window("09:20", "09:30", "org.example.Browser", "<redacted>"),
+          window("09:30", "09:40", "accounts.exe", null),
+          // Ten minutes in no area and the rest in an area.
+          window("09:50", "10:30", "org.example.Notes", "Seed list"),
+          window("09:40", "09:49", "org.example.Browser", "Shop"),
+          // A glance too short to list.
+          { start: at("09:49"), end: at("09:49") + 30_000, app: "org.example.Browser", title: "Glance" },
+        ],
+        pieces,
+      ),
+    ).toEqual([
+      { app: "org.example.Notes", title: "Seed list", minutes: 20 },
+      { app: "org.example.Browser", title: "Shop", minutes: 9 },
+    ]);
+  });
+
+  test(`list at most ${UNPLACED_WINDOWS}, with at least ${UNPLACED_WINDOW_MIN_MINUTES} minute each, the most time first`, () => {
+    const many = Array.from({ length: UNPLACED_WINDOWS + 2 }, (_, index) => {
+      const start = at("09:00") + index * 100_000;
+      return { start, end: start + 59_000 + index * 1000, app: "org.example.Notes", title: `Page ${index}` };
+    });
+    const listed = unplacedWindows(many, pieces);
+    expect(listed).toHaveLength(UNPLACED_WINDOWS);
+    expect(listed[0]?.title).toBe(`Page ${UNPLACED_WINDOWS + 1}`);
+    // The first was in front for less than a minute.
+    expect(listed.map((entry) => entry.title)).not.toContain("Page 0");
   });
 });
 

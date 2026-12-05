@@ -17,6 +17,9 @@ export const PART_THREADS = 12;
 /** The windows listed per part, those in front longest first, and the least time a window needs in a part to be listed. */
 export const PART_WINDOWS = 12;
 export const PART_WINDOW_MIN_MINUTES = 2;
+/** The windows in no area listed for the wrapping agent to place, those with the most time in no area first, and the least time one needs there to be listed. */
+export const UNPLACED_WINDOWS = 30;
+export const UNPLACED_WINDOW_MIN_MINUTES = 1;
 
 const REDACTED = "<redacted>";
 
@@ -242,6 +245,27 @@ export const splitTime = (pieces: readonly Interval[], paused: readonly Interval
     t3Minutes: totalMinutes(subtract(pieces, subtract(pieces, t3))),
     agentsAloneMinutes: totalMinutes(subtract(runs, [...pieces, ...paused])),
   };
+};
+
+export type UnplacedWindow = { readonly app: string | null; readonly title: string; readonly minutes: number };
+
+/** The user's own windows with a title whose time went to no area, by the time they spent there. */
+export const unplacedWindows = (windows: readonly WindowPiece[], pieces: readonly TimelinePiece[]): UnplacedWindow[] => {
+  const unplaced = pieces.filter((piece) => piece.category === null);
+  const byWindow = new Map<string, { app: string | null; title: string; ms: number }>();
+  for (const piece of windows) {
+    if (piece.title === null || !ownWindow(piece)) continue;
+    const ms = totalMs(clip(unplaced, piece));
+    if (ms === 0) continue;
+    const key = JSON.stringify([piece.app, piece.title]);
+    const entry = byWindow.get(key) ?? { app: piece.app, title: piece.title, ms: 0 };
+    byWindow.set(key, { ...entry, ms: entry.ms + ms });
+  }
+  return [...byWindow.values()]
+    .filter((entry) => entry.ms >= UNPLACED_WINDOW_MIN_MINUTES * 60_000)
+    .toSorted((a, b) => b.ms - a.ms || compareText(a.app ?? "", b.app ?? "") || compareText(a.title, b.title))
+    .slice(0, UNPLACED_WINDOWS)
+    .map(({ app, title, ms }) => ({ app, title, minutes: minutes(ms) }));
 };
 
 const partWindows = (windows: readonly WindowPiece[], pieces: readonly TimelinePiece[], bound: Interval): DayPart["windows"] => {

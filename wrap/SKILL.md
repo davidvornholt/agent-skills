@@ -27,7 +27,7 @@ A journal day runs from 04:00 to 04:00 Europe/Berlin. You write the day's report
    jq -r '.conversations.items[] | "# \(.title) [\(.id)] (\(.project), started by \(.startedBy // "unknown"), parts: \(.parts | map(tostring) | join(", ")))", .messages[], ""' "/tmp/wrap-$DAY.json" > "/tmp/wrap-$DAY.txt"
    ```
 
-4. Write the report as JSON and compose it (step 5). Look up whatever else you need to understand the day; `postlude agent-area get <date>` prints an earlier day's report.
+4. Write the report (below), and look up whatever else you need to understand the day; `postlude agent-area get <date>` prints an earlier day's report.
 
 5. Compose, check and store. Compose and the check name the place of every problem, so fix the JSON and run them again; re-running replaces only the agent area.
 
@@ -80,7 +80,7 @@ What shapes the timeline, all optional:
 
 - `threads` names threads whose T3 titles are unclear; your text and the timeline use the names.
 - `lines` groups the threads that served one goal into a line of work, which the timeline draws as one row under its area. Give each line the area its work belongs to (`reportInputs.areas` lists them); a line without one takes its first thread's. A thread's T3 Code window time goes to its line's area, so sort every thread whose project's area is wrong for it, such as a clothing question asked in the school repository.
-- `areas` moves a window to another area by its exact title, as `reportInputs.parts[].windows` gives it with the area the rules gave it. Move every window whose area is wrong or missing that you can place; little time should stay in no area.
+- `areas` moves a window to another area by its exact title, as `reportInputs.parts[].windows` gives it with the area the rules gave it; `reportInputs.unplacedWindows` lists the windows whose time is in no area. Move every window whose area is wrong or missing that you can place.
 - `moments` marks up to 12 turning points on the timeline, such as a decision, a launch, a result or an appointment that mattered, labelled so the user finds them at a glance.
 
 Compose then works out the areas' minutes and the focus blocks again, so the tiles, the figures and the stored metrics follow your areas.
