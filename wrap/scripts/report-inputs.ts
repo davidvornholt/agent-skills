@@ -1,6 +1,6 @@
 import { compareText } from "./compare.ts";
 import { type DayWindow, eventOnDay, journalDayAt, toBerlinDate, toBerlinIso } from "./day.ts";
-import { totalMinutes, totalMs } from "./intervals.ts";
+import { type Interval, totalMinutes, totalMs } from "./intervals.ts";
 import type { WindowPiece } from "./metrics.ts";
 import { focusMinutes } from "./screen-marks.ts";
 import type { CalendarEvent, Sources, SpData, SpTask } from "./sources.ts";
@@ -46,7 +46,7 @@ export type Facts = {
     readonly threads: number;
     readonly peak: Peak | null;
   } | null;
-  /** The median time from an agent finishing to the user's next prompt in that thread, over the times the user prompted before an agent started there again. */
+  /** The median time from an agent finishing to the user's next prompt in that thread, over the times the user prompted before an agent started there again and without a pause of the activity log in between. */
   readonly followUp: { readonly medianSeconds: number; readonly count: number } | null;
   /** Per thread, the time from the user's first prompt in it to the last of its pull requests merged on the day, the quickest first. */
   readonly leadTimes: List<{
@@ -243,12 +243,14 @@ const peakAgents = (threads: readonly TimelineThread[]): Peak | null => {
   return peak === null ? null : { count: peak.count, at: toBerlinIso(peak.at) };
 };
 
-// The next prompt counts only when it came before an agent started in the thread again, so a prompt queued while an agent was running doesn't count as a reply.
-const followUpSeconds = (thread: TimelineThread, window: DayWindow): number[] =>
+// The next prompt counts only when it came before an agent started in the thread again, so a prompt queued while an agent was running doesn't count as a reply. Nor does one after a pause of the activity log, which may have cut the run short and hides when the user saw its end.
+const followUpSeconds = (thread: TimelineThread, window: DayWindow, paused: readonly Interval[]): number[] =>
   thread.runs.flatMap((run, index) => {
     const next = thread.runs[index + 1]?.start ?? window.endMs;
     const prompt = thread.prompts.find((entry) => entry.at >= run.end);
-    return prompt !== undefined && prompt.at <= next ? [Math.round((prompt.at - run.end) / 1000)] : [];
+    if (prompt === undefined || prompt.at > next) return [];
+    if (paused.some((pause) => pause.start < prompt.at && pause.end > run.end)) return [];
+    return [Math.round((prompt.at - run.end) / 1000)];
   });
 
 const leadTimes = (reading: Sources["t3"], window: DayWindow): Facts["leadTimes"] => {
@@ -284,7 +286,7 @@ const facts = (window: DayWindow, sources: Sources, timeline: Timeline, windows:
   const byArea = new Map<string, number>();
   for (const thread of threads)
     if (thread.prompts.length > 0) byArea.set(areaLabel(thread.category), (byArea.get(areaLabel(thread.category)) ?? 0) + thread.prompts.length);
-  const followUps = threads.flatMap((thread) => followUpSeconds(thread, window));
+  const followUps = threads.flatMap((thread) => followUpSeconds(thread, window, timeline.paused));
   // A focus block's minutes are its time at the computer, as the summary and the timeline's cards count them.
   const longest = timeline.focusBlocks
     .map((block) => ({ ...block, minutes: focusMinutes(timeline.pieces, block) }))

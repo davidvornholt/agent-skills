@@ -99,3 +99,12 @@ test("leaves out T3 Code when the summary, which holds the pauses, can't be read
     "T3 Code unavailable: left out, because the activity summary, which says when the activity log was paused, couldn't be read",
   );
 });
+
+test("counts no reply after a run that a pause cut short, because the agent may have finished inside the pause", () => {
+  // Over the end of the tidy thread's run, which finished at 14:40 UTC, five minutes before the user's next prompt in it.
+  const paused = pausedAt({ start: "2026-10-29T15:15:00.000+01:00", end: "2026-10-29T15:42:00.000+01:00" });
+
+  // Five minutes in the tidy thread and ten in the parser thread.
+  expect(full.reportInputs.facts.followUp).toEqual({ medianSeconds: 450, count: 2 });
+  expect(paused.reportInputs.facts.followUp).toEqual({ medianSeconds: 600, count: 1 });
+});
