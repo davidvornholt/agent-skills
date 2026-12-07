@@ -35,7 +35,6 @@ describe("the default composition", () => {
       "section",
       "section",
       "section",
-      "table",
       "section",
     ]);
     expect(headings(document.blocks)).toEqual([
@@ -155,8 +154,8 @@ describe("the agent's blocks", () => {
 describe("data blocks", () => {
   test("are placed by name, inline without a heading and in a section of their own with one", () => {
     expect(withParts([{ use: "tiles" }]).map((block) => block.kind)).toEqual(["tiles"]);
-    expect(withParts([{ use: "sentMail", heading: "Mail", collapsed: false }])).toMatchObject([
-      { kind: "section", heading: "Mail", collapsed: false, blocks: [{ kind: "table" }] },
+    expect(withParts([{ use: "trackedTasks", heading: "Tracked", collapsed: false }])).toMatchObject([
+      { kind: "section", heading: "Tracked", collapsed: false, blocks: [{ kind: "list" }] },
     ]);
     expect(withParts([{ use: "timeline", heading: "The day on a line" }])).toMatchObject([{ kind: "timeline", heading: "The day on a line" }]);
     expect(DATA_BLOCKS).toContain("figures");
@@ -164,7 +163,7 @@ describe("data blocks", () => {
 
   test("refuse an unknown name, folding without a heading, and a folded timeline", () => {
     fails([parts, { use: "weather" }], /blocks\[1\]\.use: names no data block; the data blocks are timeline, tiles, figures/);
-    fails([parts, { use: "sentMail", collapsed: true }], "blocks[1].collapsed: needs a heading");
+    fails([parts, { use: "trackedTasks", collapsed: true }], "blocks[1].collapsed: needs a heading");
     fails([parts, { use: "timeline", collapsed: true }], "blocks[1].collapsed: is not for the timeline");
     fails([parts, { use: "tiles", note: "x" }], 'blocks[1]: has "note"');
   });
