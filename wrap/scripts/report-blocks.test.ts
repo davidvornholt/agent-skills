@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { buildCollected, type Collected } from "./day-report.ts";
-import { appointments, figures, kontor, leadTimes, openThreads, pullRequests, sentMail, sources, tiles, trackedTasks } from "./report-blocks.ts";
+import { appointments, figures, kontor, leadTimes, openThreads, pullRequests, sources, tiles, trackedTasks } from "./report-blocks.ts";
 import { sources as daySources, WINDOW } from "./testing/fixtures.ts";
 
 const collected = buildCollected(WINDOW, daySources);
@@ -18,9 +18,6 @@ describe("tiles", () => {
             { label: "Agent time", value: { minutes: 225 }, note: ["3 h 55 min across 5 threads · up to 2 at once"] },
             { label: "Prompts", value: { count: 4 }, note: ["In 2 threads · 1 from the phone"] },
             { label: "Appointments", value: { minutes: 180 } },
-            { label: "Pull requests landed", value: { count: 2 } },
-            // The mailbox that couldn't be read counts for nothing, and the note says so.
-            { label: "Sent mail", value: { count: 4 }, note: ["Without the mailboxes that weren't read"] },
           ],
         },
       ],
@@ -38,11 +35,7 @@ describe("tiles", () => {
 
   test("leave a value out when its source wasn't read, rather than show zero", () => {
     const [block] = tiles(buildCollected(WINDOW, { ...daySources, t3: unavailable, mail: unavailable })).blocks;
-    expect(block?.kind === "tiles" ? block.tiles.filter((tile) => tile.value === null).map((tile) => tile.label) : []).toEqual([
-      "Agent time",
-      "Prompts",
-      "Sent mail",
-    ]);
+    expect(block?.kind === "tiles" ? block.tiles.filter((tile) => tile.value === null).map((tile) => tile.label) : []).toEqual(["Agent time", "Prompts"]);
   });
 });
 
@@ -147,24 +140,6 @@ describe("lists", () => {
       tone: "note",
       text: ["Some sources were not available, so this list may be incomplete."],
     });
-  });
-
-  test("give the sent mail per mailbox in a table, with the ones that weren't read as not measured", () => {
-    expect(sentMail(collected)).toEqual({
-      blocks: [
-        {
-          kind: "table",
-          caption: "Sent mail by mailbox",
-          columns: ["Mailbox", "Sent"],
-          rows: [
-            [["a@example.com"], ["Not measured"]],
-            [["b@example.com"], ["2"]],
-            [["c@example.com"], ["2"]],
-          ],
-        },
-      ],
-    });
-    expect(JSON.stringify(sentMail(collected))).not.toContain("Garden plan for Saturday");
   });
 });
 

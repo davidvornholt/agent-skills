@@ -3,19 +3,7 @@
 import type { Corrections } from "./areas.ts";
 import { dayWindow } from "./day.ts";
 import { buildCollected, type Collected } from "./day-report.ts";
-import {
-  appointments,
-  type DataBlocks,
-  figures,
-  kontor,
-  leadTimes,
-  openThreads,
-  pullRequests,
-  sentMail,
-  sources,
-  tiles,
-  trackedTasks,
-} from "./report-blocks.ts";
+import { appointments, type DataBlocks, figures, kontor, leadTimes, openThreads, pullRequests, sources, tiles, trackedTasks } from "./report-blocks.ts";
 import {
   type Block,
   type ItemTime,
@@ -38,7 +26,7 @@ export const MOMENTS_MAX = 12;
 const SHAPE =
   '{"threads": {"<thread id>": "<name>"}, "lines": [{"name": "...", "area": "<area id>", "threads": ["<thread id>"]}], "areas": {"<window title>": "<area id>"}, "moments": [{"at": "<instant>", "label": "..."}], "blocks": [<block>, ...]}';
 
-const DATA = { tiles, figures, leadTimes, appointments, pullRequests, openThreads, trackedTasks, sentMail, sources, kontor } as const satisfies Record<
+const DATA = { tiles, figures, leadTimes, appointments, pullRequests, openThreads, trackedTasks, sources, kontor } as const satisfies Record<
   string,
   (collected: Collected) => DataBlocks
 >;

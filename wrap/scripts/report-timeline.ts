@@ -57,7 +57,7 @@ const eventGroup = (collected: Collected): TimelineGroup => {
       ? []
       : [{ kind: "appointment", ...span({ start: Date.parse(event.start), end: Date.parse(event.end) }), title: label(event.title) }],
   );
-  if (timed.length > 0) rows.push({ label: "Calendar", marks: timed });
+  if (timed.length > 0) rows.push({ label: "Appointments", marks: timed });
   if (landedPrs.items.length > 0) {
     rows.push({
       label: "Pull requests",
