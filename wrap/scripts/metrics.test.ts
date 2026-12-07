@@ -93,6 +93,8 @@ describe("activity", () => {
     expect(() => parseSummary({ ...summary, summaryVersion: 10 }, DAY)).toThrow(/summaryVersion 10/);
     // A host whose activity-digest still gives the focus figures.
     expect(() => parseSummary({ ...summary, summaryVersion: 12 }, DAY)).toThrow(/summaryVersion 12/);
+    // A host whose activity-digest has no Volunteering area yet.
+    expect(() => parseSummary({ ...summary, summaryVersion: 13 }, DAY)).toThrow(/summaryVersion 13/);
     expect(() => parseSummary(summary, "2026-10-28")).toThrow(/not 2026-10-28/);
     const { dayMetrics, problems } = metrics({ summary: { ok: true, value: { ...summary, summaryVersion: 1 } } });
     expect(dayMetrics.activeMinutes).toBeNull();
