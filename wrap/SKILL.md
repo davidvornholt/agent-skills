@@ -59,7 +59,6 @@ A journal day runs from 04:00 to 04:00 Europe/Berlin. You write the day's report
     {"use": "pullRequests", "heading": "Pull requests landed", "collapsed": true},
     {"use": "openThreads", "heading": "Threads open for several days"},
     {"use": "trackedTasks", "heading": "Tracked in Super Productivity"},
-    {"use": "sentMail"},
     {"use": "sources", "heading": "Sources", "collapsed": true}
   ]
 }
@@ -95,7 +94,7 @@ Blocks:
 - `{"kind": "list", "items": [{"text": <text>, "time": ..., "meta": "..."}]}`, with `time` optional as `{"at": instant}`, `{"start": instant, "end": instant}` or `{"allDay": true}`.
 - `{"kind": "callout", "tone": "note" | "warning", "text": <text>}`
 - `{"kind": "table", "caption": "...", "columns": ["..."], "rows": [[<text>, ...]]}`, with `""` for an empty cell.
-- `{"use": "<name>", "heading": "...", "collapsed": true}` places a block compose builds from the collected data, in a section of its own when it has a heading: `tiles`, `timeline` (always shown), `figures`, `leadTimes`, `appointments`, `pullRequests`, `openThreads`, `trackedTasks`, `sentMail`, `sources`, and `kontor` (a warning only when the bank connection needs an approval). Take any number you write from the collected data rather than computing it.
+- `{"use": "<name>", "heading": "...", "collapsed": true}` places a block compose builds from the collected data, in a section of its own when it has a heading: `tiles`, `timeline` (always shown), `figures`, `leadTimes`, `appointments`, `pullRequests`, `openThreads`, `trackedTasks`, `sources`, and `kontor` (a warning only when the bank connection needs an approval). Take any number you write from the collected data rather than computing it.
 
 A `<text>` is a string or a list of spans: strings, `{"emphasis": "..."}`, `{"code": "..."}` and `{"link": "...", "href": "https://..."}`. `<paragraphs>` is a string split at its blank lines, or a list of texts. There is no Markdown or HTML.
 

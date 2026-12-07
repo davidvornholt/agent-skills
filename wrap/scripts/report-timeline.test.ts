@@ -43,13 +43,13 @@ const row = (drawn: TimelineBlock, label: string) => {
 const marksOf = (drawn: TimelineBlock, kind: TimelineMark["kind"]) => rowsOf(drawn).flatMap((entry) => entry.marks.filter((mark) => mark.kind === kind));
 
 describe("timelineBlock", () => {
-  test("has the day's rows, the calendar, pull requests and mail, and a group of threads per area", () => {
+  test("has the day's rows, the appointments, pull requests and mail, and a group of threads per area", () => {
     expect(block.heading).toBe("Timeline");
     expect(block.groups.map((group) => group.title)).toEqual(["The day", "Appointments, pull requests and mail", "Code", "Not categorised"]);
     expect(rowsOf(block).map((entry) => entry.label)).toEqual([
       "Parts",
       "Screen time",
-      "Calendar",
+      "Appointments",
       "Pull requests",
       "Sent mail",
       "Fix the parser",
@@ -550,7 +550,12 @@ describe("timelineBlock", () => {
     // No word of a prompt or a conversation reaches the timeline.
     for (const message of sources.t3.ok ? sources.t3.value.messages : []) expect(JSON.stringify(block)).not.toContain(message.text.slice(0, 30));
     // An all-day appointment has no place on the timeline.
-    expect(row(block, "Calendar").marks.map((mark) => (mark.kind === "appointment" ? mark.title : ""))).toEqual(["Standup", "Review", "Lunch", "Night train"]);
+    expect(row(block, "Appointments").marks.map((mark) => (mark.kind === "appointment" ? mark.title : ""))).toEqual([
+      "Standup",
+      "Review",
+      "Lunch",
+      "Night train",
+    ]);
   });
 
   test("says what is missing, also on a day with nothing to draw", () => {

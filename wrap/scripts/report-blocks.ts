@@ -6,7 +6,6 @@ import { compareText } from "./compare.ts";
 import { toBerlinClock, toBerlinIso } from "./day.ts";
 import type { Collected } from "./day-report.ts";
 import { count, durationText, minutesText } from "./format.ts";
-import type { DayMetrics } from "./metrics.ts";
 import {
   type Block,
   type FactsBlock,
@@ -28,7 +27,6 @@ const none: DataBlocks = { blocks: [] };
 const iso = (at: string): string => toBerlinIso(Date.parse(at));
 
 const minutes = (value: number | null): TileValue => (value === null ? null : { minutes: value });
-const counted = (value: number | null): TileValue => (value === null ? null : { count: value });
 const withNote = (tile: Omit<Tile, "note">, text: string | null): Tile => (text === null ? tile : { ...tile, note: [text] });
 
 /** A list's items with a note when its source was missing or partly read, and nothing when it is empty. */
@@ -39,16 +37,7 @@ const listOf = <T>(list: List<T>, missing: string, item: (entry: T) => ListItem,
   return { blocks: [{ kind: "list", items: list.items.map(item) }, ...partial], ...(sectionNote === undefined ? {} : { note: sectionNote }) };
 };
 
-const sentMailTotal = (metrics: DayMetrics): { readonly total: number | null; readonly note: string | null } => {
-  const read = metrics.sentMails.filter((mailbox) => mailbox.count !== null);
-  if (read.length === 0) return { total: null, note: null };
-  return {
-    total: read.reduce((sum, mailbox) => sum + (mailbox.count ?? 0), 0),
-    note: read.length < metrics.sentMails.length ? "Without the mailboxes that weren't read" : "Across all mailboxes",
-  };
-};
-
-/** The day in numbers. Agent time is the time at least one agent was running, and its note what the threads' runs add up to. */
+/** The day in numbers. Agent time is the time at least one agent was running, and its note what the threads' runs add up to. The pull requests and the sent mail are left to the timeline, whose rows count them. */
 export const tiles = (collected: Collected): DataBlocks => {
   const metrics = collected.dayMetrics;
   const { prompts, agents, pausedMinutes } = collected.reportInputs.facts;
@@ -73,7 +62,6 @@ export const tiles = (collected: Collected): DataBlocks => {
     first === null || last === null ? null : `From ${toBerlinClock(Date.parse(first))} to ${toBerlinClock(Date.parse(last))}`,
     pausedMinutes === null || pausedMinutes === 0 ? null : `${minutesText(pausedMinutes)} paused`,
   ].filter((part) => part !== null);
-  const mail = sentMailTotal(metrics);
   const offScreen = metrics.appointmentOffScreenMinutes;
   return {
     blocks: [
@@ -87,8 +75,6 @@ export const tiles = (collected: Collected): DataBlocks => {
             { label: "Appointments", value: minutes(metrics.appointmentMinutes) },
             offScreen === null || metrics.appointmentMinutes === 0 ? null : `Away from the screen: ${minutesText(offScreen)}`,
           ),
-          { label: "Pull requests landed", value: counted(metrics.landedPrs) },
-          withNote({ label: "Sent mail", value: counted(mail.total) }, mail.note),
         ],
       },
     ],
@@ -217,22 +203,6 @@ export const trackedTasks = (collected: Collected): DataBlocks =>
     text: [task.title],
     meta: label([task.project, minutesText(task.minutes)].filter((part) => part !== null).join(" · ")),
   }));
-
-/** The mail sent from each mailbox, with the ones that couldn't be read as not measured. */
-export const sentMail = (collected: Collected): DataBlocks => {
-  const mailboxes = collected.dayMetrics.sentMails;
-  if (mailboxes.length === 0) return { blocks: [note("Mail was not available.")] };
-  return {
-    blocks: [
-      {
-        kind: "table",
-        caption: "Sent mail by mailbox",
-        columns: ["Mailbox", "Sent"],
-        rows: mailboxes.map(({ mailbox, count: sent }) => [[mailbox], [sent === null ? "Not measured" : String(sent)]]),
-      },
-    ],
-  };
-};
 
 const SOURCE_NAMES: Readonly<Record<string, string>> = {
   activity: "Screen activity",

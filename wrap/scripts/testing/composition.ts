@@ -18,7 +18,6 @@ export const COMPOSITION = {
     { use: "pullRequests", heading: "Pull requests landed", collapsed: true },
     { use: "openThreads", heading: "Threads open for several days" },
     { use: "trackedTasks", heading: "Tracked in Super Productivity" },
-    { use: "sentMail" },
     { use: "sources", heading: "Sources", collapsed: true },
   ],
 };
