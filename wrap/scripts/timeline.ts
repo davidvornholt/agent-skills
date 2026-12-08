@@ -44,8 +44,8 @@ export type TimelineThread = {
   readonly pullRequests: readonly { readonly repository: string; readonly number: number; readonly mergedAt: number }[];
 };
 
-/** A stretch in which a window was in front: its app, by the name people say, its title where it is one of the user's own windows, not T3 Code's, and the id of the day's thread a T3 Code window shows (areas.ts). */
-export type ScreenWindow = Interval & { readonly app: string; readonly title: string | null; readonly thread: string | null };
+/** A stretch in which a window was in front: its app, by the name people say, or null where the summary couldn't name it, its title where it is one of the user's own windows, not T3 Code's, and the id of the day's thread a T3 Code window shows (areas.ts). */
+export type ScreenWindow = Interval & { readonly app: string | null; readonly title: string | null; readonly thread: string | null };
 
 /** A sent mail. The report's timeline shows its subject on hover. */
 export type SentMail = { readonly at: number; readonly mailbox: string; readonly subject: string };
@@ -155,13 +155,13 @@ export const ownTitles = (window: DayWindow, sources: Sources): Set<string> =>
 const screenWindows = (windows: readonly WindowPiece[], sources: Sources): ScreenWindow[] => {
   const threads = sources.t3.ok ? sources.t3.value.dayThreads : [];
   return windows.flatMap((piece) =>
-    piece.app === null || piece.app === REDACTED || piece.title === REDACTED
+    (piece.app === null && piece.title === null) || piece.app === REDACTED || piece.title === REDACTED
       ? []
       : [
           {
             start: piece.start,
             end: piece.end,
-            app: appName(piece.app),
+            app: piece.app === null ? null : appName(piece.app),
             title: ownWindow(piece) ? piece.title : null,
             thread: shownThread(piece, threads)?.id ?? null,
           },

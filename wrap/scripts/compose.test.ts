@@ -238,8 +238,17 @@ describe("the agent's tasks and moments", () => {
       summary: { ok: true, value: { ...raw, windows: raw.windows.map((window) => (window.app === null ? { ...window, title: "Seed list" } : window)) } },
     });
     expect(day.reportInputs.parts[1]?.windows).toContainEqual({ app: null, title: "Seed list", area: null, minutes: 10 });
-    const moved = composeDocument(JSON.stringify({ blocks: [parts], tasks: [{ name: "Seeds", area: "admin", windows: ["Seed list"] }] }), day).collected;
-    expect(moved.dayMetrics.categories.find((category) => category.id === "admin")?.minutes).toBe(77);
+    const moved = composeDocument(
+      JSON.stringify({ blocks: [parts, { use: "timeline" }], tasks: [{ name: "Seeds", area: "admin", windows: ["Seed list"] }] }),
+      day,
+    );
+    expect(moved.collected.dayMetrics.categories.find((category) => category.id === "admin")?.minutes).toBe(77);
+    const timeline = moved.reportDocument.blocks[1];
+    const admin = timeline?.kind === "timeline" ? timeline.groups.find((group) => group.title === "Admin") : undefined;
+    expect(admin?.rows.map((row) => [row.label, row.total])).toEqual([
+      ["Seeds", { minutes: 10 }],
+      ["Other", { minutes: 67 }],
+    ]);
   });
 
   test("mark the moments in the order they happened", () => {
