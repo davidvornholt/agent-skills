@@ -6,10 +6,12 @@ import { agentAreaPayload, composeDocument } from "./compose.ts";
 import { dayWindow, isDay, journalDayAt } from "./day.ts";
 import { buildCollected, type Collected } from "./day-report.ts";
 import { METRICS_VERSION } from "./metrics.ts";
+import { measureDay, postludeJournal, RAW_LOG_DAYS, remeasure } from "./remeasure.ts";
 
 const USAGE = `Usage:
   wrap.ts collect [YYYY-MM-DD]                    Read every source for the journal day (default: the current one) and print the metrics and report lists as JSON.
   wrap.ts compose <collected.json> --model <id>   Read the report as JSON on stdin, as SKILL.md describes, and print the stdin for \`postlude agent-area check|put <day>\`.
+  wrap.ts remeasure                               Measure again the days of the last ${RAW_LOG_DAYS} that Postlude holds metrics of an older version for, with their stored corrections, store the new metrics where no source reads worse than before, and print what it measured and kept as JSON.
   wrap.ts t3 <YYYY-MM-DD>                         Print this machine's T3 Code threads, and the day's threads with their runs, prompts, messages and pull requests, as JSON (collect runs it on the z890 over SSH).`;
 
 class UsageError extends Error {}
@@ -42,8 +44,12 @@ const main = async (args: readonly string[]): Promise<string> => {
     if (file === undefined || file.startsWith("--") || model === undefined || model.trim() === "" || rest.length !== 3) {
       throw new UsageError("compose takes the collected file and --model <id>.");
     }
-    const { reportDocument, collected } = composeDocument(await Bun.stdin.text(), parseCollected(JSON.parse(await Bun.file(file).text())));
-    return JSON.stringify(agentAreaPayload(collected, reportDocument, model.trim()));
+    const { reportDocument, collected, corrections } = composeDocument(await Bun.stdin.text(), parseCollected(JSON.parse(await Bun.file(file).text())));
+    return JSON.stringify(agentAreaPayload(collected, reportDocument, corrections, model.trim()));
+  }
+  if (command === "remeasure") {
+    if (rest.length > 0) throw new UsageError("remeasure takes no arguments.");
+    return JSON.stringify(await remeasure(postludeJournal, measureDay, journalDayAt(Date.now())), null, 2);
   }
   if (command === "t3") {
     const day = rest[0];

@@ -38,7 +38,9 @@ A journal day runs from 04:00 to 04:00 Europe/Berlin. You write the day's report
    postlude agent-area check "$DAY" < "/tmp/wrap-$DAY-put.json" && postlude agent-area put "$DAY" < "/tmp/wrap-$DAY-put.json"
    ```
 
-6. Check with `postlude agent-area get "$DAY"`, delete the collected files, which hold window titles, mail subjects and conversations (`rm "/tmp/wrap-$DAY.json" "/tmp/wrap-$DAY.txt" "/tmp/wrap-$DAY-put.json"`), and tell the user the report is in Postlude and which sources were missing.
+6. Measure older days again with `bun ~/.claude/skills/wrap/scripts/wrap.ts remeasure`. It usually finds nothing to do. After the metrics' definitions change, it measures the days of about the last month that Postlude holds older metrics for again, with the areas their tasks gave them, so Postlude can compare them with new days. It takes a few seconds per day.
+
+7. Check with `postlude agent-area get "$DAY"`, delete the collected files, which hold window titles, mail subjects and conversations (`rm "/tmp/wrap-$DAY.json" "/tmp/wrap-$DAY.txt" "/tmp/wrap-$DAY-put.json"`), and tell the user the report is in Postlude and which sources were missing. If remeasure measured or kept days, say how many, and why it kept any.
 
 ## The report
 
