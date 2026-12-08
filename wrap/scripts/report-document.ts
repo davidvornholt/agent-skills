@@ -21,6 +21,21 @@ export type TileValue = { readonly minutes: number } | { readonly count: number 
 
 export type PullRequestRef = { readonly repository: string; readonly number: number; readonly title: string };
 
+/** The most entries Postlude takes in a list of what was in front (`inFrontPerList` in day-report-timeline.ts): five and the rest as one. */
+export const IN_FRONT_PER_LIST = 6;
+
+/**
+ * What was in front for some of a stretch's or a row's screen time, with its whole seconds: a window of the user's own, by its app and its title, either of which may be unknown; T3 Code, with the name of the thread it showed where that is known; screen time no window was recorded for, such as a private window; or the rest of a list too long to name it all. A list puts the longest first and the rest last.
+ */
+export type InFront = Front & { readonly seconds: number };
+
+/** What was in front, without its time. */
+export type Front =
+  | { readonly kind: "window"; readonly app?: string; readonly title?: string }
+  | { readonly kind: "thread"; readonly name?: string }
+  | { readonly kind: "unrecorded" }
+  | { readonly kind: "more"; readonly count: number };
+
 export type ScreenMark = {
   readonly kind: "screen";
   readonly start: string;
@@ -29,14 +44,13 @@ export type ScreenMark = {
   readonly area?: string;
   /** The screen time inside the stretch, of its area on the screen row and of its row elsewhere, without the gaps it joins. */
   readonly minutes: number;
-  readonly apps?: readonly { readonly name: string; readonly minutes: number }[];
+  /** What was in front in that screen time. */
+  readonly inFront?: readonly InFront[];
   /** The T3 projects the stretch went to, most time first. */
   readonly projects?: readonly string[];
   /** The threads of the stretch's area the user prompted in it, the first prompted first, and how many more there were. */
   readonly threads?: readonly string[];
   readonly moreThreads?: number;
-  /** The titles of the user's own windows in front longest, at most three. */
-  readonly windows?: readonly string[];
 };
 
 export type TimelineMark =
@@ -55,6 +69,10 @@ export type TimelineRow = {
   /** The area whose colour the row's marks take, one of the block's areas. */
   readonly area?: string;
   readonly total?: { readonly minutes: number };
+  /** The last row of an area's group, which holds the time and threads no task's or thread's row takes. */
+  readonly rest?: true;
+  /** What was in front in the row's screen time over the whole day. */
+  readonly inFront?: readonly InFront[];
   readonly marks: readonly TimelineMark[];
 };
 

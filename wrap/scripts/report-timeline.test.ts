@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { toBerlinIso } from "./day.ts";
 import { buildCollected, type Collected } from "./day-report.ts";
-import { LABEL_MAX_LENGTH, PULL_REQUESTS_PER_RUN, type TimelineBlock, type TimelineMark } from "./report-document.ts";
+import { IN_FRONT_PER_LIST, LABEL_MAX_LENGTH, PULL_REQUESTS_PER_RUN, type TimelineBlock, type TimelineMark } from "./report-document.ts";
 import { timelineBlock, type Written } from "./report-timeline.ts";
-import { APPS_PER_MARK, SWITCH_GRACE_MINUTES, THREADS_PER_MARK, WINDOWS_PER_MARK } from "./screen-marks.ts";
+import { SWITCH_GRACE_MINUTES, THREADS_PER_MARK, titleBesideApp } from "./screen-marks.ts";
 import { OTHER_ROW, THREADS_PER_AREA } from "./task-rows.ts";
 import { sources, WINDOW } from "./testing/fixtures.ts";
 import type { ScreenWindow, TimelineThread } from "./timeline.ts";
@@ -84,17 +84,17 @@ describe("timelineBlock", () => {
     expect(row(drawn, "Sent mail").marks).toHaveLength(4);
   });
 
-  test("draws the screen time in one row of stretches, each in one area, with its minutes, apps, projects, prompted threads and window titles", () => {
+  test("draws the screen time in one row of stretches, each in one area, with its minutes, what was in front, projects and prompted threads", () => {
     expect(row(block, "Screen time").total).toEqual({ minutes: 569 });
     expect(row(block, "Screen time").marks).toEqual([
-      // A minute away at 09:40 lies inside the stretch, so it has a minute less on screen than its span.
+      // A minute away at 09:40 lies inside the stretch, so it has a minute less on screen than its span. The T3 Code window's title names no thread.
       {
         kind: "screen",
         start: "2026-10-29T08:00:00+01:00",
         end: "2026-10-29T11:30:00+01:00",
         area: "Code",
         minutes: 209,
-        apps: [{ name: "T3 Code", minutes: 209 }],
+        inFront: [{ kind: "thread", seconds: 209 * 60 }],
         projects: ["postlude"],
         threads: ["Fix the parser"],
       },
@@ -105,13 +105,12 @@ describe("timelineBlock", () => {
         end: "2026-10-29T11:48:00+01:00",
         area: "Mail",
         minutes: 18,
-        apps: [
-          { name: "Mail", minutes: 17 },
-          { name: "Calculator", minutes: 1 },
+        inFront: [
+          { kind: "window", app: "Mail", title: "Inbox", seconds: 17 * 60 },
+          { kind: "window", app: "Calculator", title: "Split the bill", seconds: 60 },
         ],
-        windows: ["Inbox - Mail", "Split the bill - Calculator"],
       },
-      // Seven minutes of admin are too long to pass over, so they keep a stretch of their own, and the redacted window in it is left out.
+      // Seven minutes of admin are too long to pass over, so they keep a stretch of their own. The only window in it is redacted, so its card lists nothing.
       { kind: "screen", start: "2026-10-29T11:48:00+01:00", end: "2026-10-29T11:55:00+01:00", area: "Admin", minutes: 7 },
       {
         kind: "screen",
@@ -119,16 +118,16 @@ describe("timelineBlock", () => {
         end: "2026-10-29T12:00:00+01:00",
         area: "Mail",
         minutes: 5,
-        apps: [{ name: "Mail", minutes: 5 }],
-        windows: ["Inbox - Mail"],
+        inFront: [{ kind: "window", app: "Mail", title: "Inbox", seconds: 5 * 60 }],
       },
+      // A window without a title is named by its app alone.
       {
         kind: "screen",
         start: "2026-10-29T13:00:00+01:00",
         end: "2026-10-29T14:00:00+01:00",
         area: "Admin",
         minutes: 60,
-        apps: [{ name: "Accounts", minutes: 60 }],
+        inFront: [{ kind: "window", app: "Accounts", seconds: 60 * 60 }],
       },
       {
         kind: "screen",
@@ -136,46 +135,69 @@ describe("timelineBlock", () => {
         end: "2026-10-29T17:00:00+01:00",
         area: "Code",
         minutes: 180,
-        apps: [{ name: "T3 Code", minutes: 180 }],
+        inFront: [{ kind: "thread", seconds: 180 * 60 }],
         projects: ["sp-cli"],
         threads: ["Task tool tests"],
       },
-      // Time in no area has no area; a window with a redacted title is left out with its app.
+      // Time in no area has no area; a window with a redacted title and one with neither app nor title count as time no window was recorded for.
       {
         kind: "screen",
         start: "2026-10-29T17:00:00+01:00",
         end: "2026-10-29T18:30:00+01:00",
         minutes: 90,
-        apps: [{ name: "Writer", minutes: 70 }],
-        windows: ["Garden plan - Writer"],
+        inFront: [
+          { kind: "window", app: "Writer", title: "Garden plan", seconds: 70 * 60 },
+          { kind: "unrecorded", seconds: 20 * 60 },
+        ],
       },
     ]);
     const text = JSON.stringify(block);
     for (const hidden of ["T3 Code (Beta)", "org.example.Mail", "accounts.exe", "<redacted>"]) expect(text).not.toContain(hidden);
   });
 
-  test(`names at most ${APPS_PER_MARK} apps and ${WINDOWS_PER_MARK} window titles in a mark, those in front longest first`, () => {
+  test(`names what was in front to the second, the longest first, and gives what doesn't fit in a list of ${IN_FRONT_PER_LIST} as one`, () => {
     const nine = at("2026-10-29T09:00:00+01:00");
-    const windows: ScreenWindow[] = Array.from({ length: APPS_PER_MARK + 1 }, (_, index) => ({
-      start: nine + index * 600_000,
-      end: nine + index * 600_000 + (index + 1) * 60_000,
-      app: `App ${index + 1}`,
-      title: `Window ${index + 1}`,
-      thread: null,
-    }));
-    const pieces = [{ start: nine, end: nine + 3_600_000, category: "code", project: null }];
-    const drawn = timelineBlock(withTimeline({ ...bare, pieces, windows }, quiet), "Timeline", written());
+    const span = (from: number, to: number) => ({ start: nine + from * 1000, end: nine + to * 1000 });
+    const windows: ScreenWindow[] = [
+      // The agent's name for a day's thread wins over its T3 title.
+      { ...span(0, 240), app: "T3 Code", title: null, thread: { id: "a", title: "Parser work" } },
+      { ...span(240, 360), app: "Mail", title: "Inbox - Mail", thread: null },
+      { ...span(360, 380), app: "Browser", title: "Docs - Browser", thread: null },
+      // A thread that isn't one of the day's keeps the title its window names.
+      { ...span(380, 420), app: "T3 Code", title: null, thread: { id: null, title: "Plan the release" } },
+      { ...span(420, 510), app: "T3 Code", title: null, thread: null },
+      // No window was recorded from 09:08:30 to 09:09:30.
+      { ...span(570, 580), app: "Calculator", title: "Tip - Calculator", thread: null },
+      { ...span(580, 600), app: "Mail", title: "Inbox - Mail", thread: null },
+    ];
+    const pieces = [{ start: nine, end: nine + 600_000, category: "code", project: null }];
+    const drawn = timelineBlock(withTimeline({ ...bare, pieces, windows }, quiet), "Timeline", written({ names: new Map([["a", "Parser"]]) }));
     expect(row(drawn, "Screen time").marks).toEqual([
       {
         kind: "screen",
         start: "2026-10-29T09:00:00+01:00",
-        end: "2026-10-29T10:00:00+01:00",
+        end: "2026-10-29T09:10:00+01:00",
         area: "Code",
-        minutes: 60,
-        apps: [6, 5, 4, 3, 2].map((number) => ({ name: `App ${number}`, minutes: number })),
-        windows: ["Window 6", "Window 5", "Window 4"],
+        minutes: 10,
+        inFront: [
+          { kind: "thread", name: "Parser", seconds: 240 },
+          { kind: "window", app: "Mail", title: "Inbox", seconds: 140 },
+          { kind: "thread", seconds: 90 },
+          { kind: "unrecorded", seconds: 60 },
+          { kind: "thread", name: "Plan the release", seconds: 40 },
+          { kind: "more", count: 2, seconds: 30 },
+        ],
       },
     ]);
+  });
+
+  test("names a window by its title without the end that repeats its app, which the card names beside it", () => {
+    expect(titleBesideApp("finance@example.com - Mozilla Thunderbird", "Thunderbird")).toBe("finance@example.com");
+    expect(titleBesideApp("Pull requests · example/repo — Helium", "Helium")).toBe("Pull requests · example/repo");
+    // An end that names something else, and a title that is only the app's name, stay whole.
+    expect(titleBesideApp("Garden plan - Draft", "Writer")).toBe("Garden plan - Draft");
+    expect(titleBesideApp("Mozilla Thunderbird", "Thunderbird")).toBe("Mozilla Thunderbird");
+    expect(titleBesideApp("Inbox - Mail", null)).toBe("Inbox - Mail");
   });
 
   test(`joins an area's screen time across switches shorter than ${SWITCH_GRACE_MINUTES} minutes, and counts only its own time`, () => {
@@ -485,7 +507,7 @@ describe("timelineBlock", () => {
       end: at(`2026-10-29T${end}:00+01:00`),
       app,
       title,
-      thread: threadId,
+      thread: threadId === null ? null : { id: threadId, title: threadId === "a" ? "Parser" : "Docs" },
     });
     const pieces = [piece("09:00", "10:00", "code"), piece("10:00", "10:20", "mail"), piece("10:20", "11:00", "code"), piece("11:00", "11:10", null)];
     const windows = [
@@ -521,18 +543,29 @@ describe("timelineBlock", () => {
           start: "2026-10-29T09:00:00+01:00",
           end: "2026-10-29T09:45:00+01:00",
           minutes: 45,
-          apps: [
-            { name: "T3 Code", minutes: 30 },
-            { name: "Browser", minutes: 15 },
+          inFront: [
+            { kind: "thread", name: "Parser", seconds: 30 * 60 },
+            { kind: "window", app: "Browser", title: "Parser docs", seconds: 15 * 60 },
           ],
-          windows: ["Parser docs - Browser"],
         },
         { kind: "prompt", at: "2026-10-29T09:05:00+01:00" },
       ]);
       // The thread's window time is apart from its agent's run, which ran on while the user read mail.
       expect(row(drawn, "Docs").marks).toEqual([
-        { kind: "screen", start: "2026-10-29T09:45:00+01:00", end: "2026-10-29T09:50:00+01:00", minutes: 5, apps: [{ name: "T3 Code", minutes: 5 }] },
-        { kind: "screen", start: "2026-10-29T10:20:00+01:00", end: "2026-10-29T10:59:00+01:00", minutes: 39, apps: [{ name: "T3 Code", minutes: 39 }] },
+        {
+          kind: "screen",
+          start: "2026-10-29T09:45:00+01:00",
+          end: "2026-10-29T09:50:00+01:00",
+          minutes: 5,
+          inFront: [{ kind: "thread", name: "Docs", seconds: 5 * 60 }],
+        },
+        {
+          kind: "screen",
+          start: "2026-10-29T10:20:00+01:00",
+          end: "2026-10-29T10:59:00+01:00",
+          minutes: 39,
+          inFront: [{ kind: "thread", name: "Docs", seconds: 39 * 60 }],
+        },
         { kind: "run", start: "2026-10-29T09:46:00+01:00", end: "2026-10-29T10:40:00+01:00" },
       ]);
     });
@@ -545,15 +578,14 @@ describe("timelineBlock", () => {
         [OTHER_ROW, 11],
       ]);
       expect(code?.rows.at(-1)?.marks).toEqual([
-        { kind: "screen", start: "2026-10-29T09:50:00+01:00", end: "2026-10-29T10:00:00+01:00", minutes: 10, apps: [{ name: "T3 Code", minutes: 10 }] },
+        { kind: "screen", start: "2026-10-29T09:50:00+01:00", end: "2026-10-29T10:00:00+01:00", minutes: 10, inFront: [{ kind: "thread", seconds: 10 * 60 }] },
         // The minute before the shop's window is in Code, and the rest of it in no area.
         {
           kind: "screen",
           start: "2026-10-29T10:59:00+01:00",
           end: "2026-10-29T11:00:00+01:00",
           minutes: 1,
-          apps: [{ name: "Browser", minutes: 1 }],
-          windows: ["Shop - Browser"],
+          inFront: [{ kind: "window", app: "Browser", title: "Shop", seconds: 60 }],
         },
       ]);
       // An area's only row has no total, because its group's heading gives it; time in no area has no row. The day has no appointments, pull requests or mail.
@@ -565,6 +597,30 @@ describe("timelineBlock", () => {
             ["Parser", { minutes: 45 }],
             ["Docs", { minutes: 44 }],
             [OTHER_ROW, { minutes: 11 }],
+          ],
+        ],
+      ]);
+    });
+
+    test("is listed on each row by what was in front over the whole day, and the area's last row is marked as the one that takes what no other does", () => {
+      expect(rowsOf(drawn).flatMap((entry) => (entry.marks.some((mark) => mark.kind === "screen") ? [[entry.label, entry.rest, entry.inFront]] : []))).toEqual([
+        ["Screen time", undefined, undefined],
+        [OTHER_ROW, true, [{ kind: "window", app: "Mail", title: "Inbox", seconds: 20 * 60 }]],
+        [
+          "Parser",
+          undefined,
+          [
+            { kind: "thread", name: "Parser", seconds: 30 * 60 },
+            { kind: "window", app: "Browser", title: "Parser docs", seconds: 15 * 60 },
+          ],
+        ],
+        ["Docs", undefined, [{ kind: "thread", name: "Docs", seconds: 44 * 60 }]],
+        [
+          OTHER_ROW,
+          true,
+          [
+            { kind: "thread", seconds: 10 * 60 },
+            { kind: "window", app: "Browser", title: "Shop", seconds: 60 },
           ],
         ],
       ]);
@@ -725,7 +781,7 @@ describe("timelineBlock", () => {
         {
           ...bare,
           pieces: [{ ...hundred, category: null, project: null }],
-          windows: [{ ...hundred, app: "T3 Code", title: null, thread: `t-${THREADS_PER_AREA}` }],
+          windows: [{ ...hundred, app: "T3 Code", title: null, thread: { id: `t-${THREADS_PER_AREA}`, title: "Thread title" } }],
           threads: { status: "complete", items },
         },
         quiet,
@@ -737,7 +793,13 @@ describe("timelineBlock", () => {
       note: `Thread ${String.fromCharCode(65 + THREADS_PER_AREA)}`,
       total: { minutes: 100 },
       marks: [
-        { kind: "screen", start: "2026-10-29T09:00:00+01:00", end: "2026-10-29T10:40:00+01:00", minutes: 100, apps: [{ name: "T3 Code", minutes: 100 }] },
+        {
+          kind: "screen",
+          start: "2026-10-29T09:00:00+01:00",
+          end: "2026-10-29T10:40:00+01:00",
+          minutes: 100,
+          inFront: [{ kind: "thread", name: "Thread title", seconds: 100 * 60 }],
+        },
         { kind: "prompt", at: "2026-10-29T09:00:00+01:00" },
       ],
     });

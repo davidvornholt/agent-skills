@@ -2,13 +2,13 @@
 //
 // A part starts as a stretch of the user's screen time: the timeline's pieces joined across gaps shorter than PART_GAP_MINUTES. A stretch with less than PART_MIN_MINUTES of screen time joins the stretch before it, or the one after it when it comes first, so a short check at night doesn't need lines of its own. Things that happened, such as a landed pull request, a prompt or an agent's run, belong to the part whose bound holds them: from the start of its stretch to the start of the next one, the first part from the start of the journal day, and the last part to its end. A part's printed time range covers its screen time and everything placed in it, so it can begin before its stretch and end after it, except what agents did outside the user's day (`Timeline.userDay`).
 
-import { areaWithin, type Corrections, isT3Window, NO_CORRECTIONS, shownThread, threadArea } from "./areas.ts";
+import { areaWithin, type Corrections, isT3Window, NO_CORRECTIONS, namedThreadTitle, shownThread, threadArea } from "./areas.ts";
 import { compareText } from "./compare.ts";
 import { type DayWindow, toBerlinClock, toBerlinIso } from "./day.ts";
 import { clip, type Interval, joinGaps, subtract, totalMinutes, totalMs, union } from "./intervals.ts";
 import { parseSummary, type Summary, type TimelinePiece, type WindowPiece } from "./metrics.ts";
 import type { ListStatus } from "./report-inputs.ts";
-import type { Sources } from "./sources.ts";
+import type { Sources, T3DayThread } from "./sources.ts";
 
 export const PART_GAP_MINUTES = 30;
 export const PART_MIN_MINUTES = 10;
@@ -44,8 +44,14 @@ export type TimelineThread = {
   readonly pullRequests: readonly { readonly repository: string; readonly number: number; readonly mergedAt: number }[];
 };
 
-/** A stretch in which a window was in front: its app, by the name people say, or null where the summary couldn't name it, its title where it is one of the user's own windows, not T3 Code's, and the id of the day's thread a T3 Code window shows (areas.ts). */
-export type ScreenWindow = Interval & { readonly app: string | null; readonly title: string | null; readonly thread: string | null };
+/** The thread a T3 Code window shows: the day's thread it shows (areas.ts), by id and T3 title, or, where its title names a thread that isn't one of the day's or several, only the title it names. */
+export type ShownThreadRef = { readonly id: string | null; readonly title: string };
+
+/** A stretch in which a window was in front: its app, by the name people say, or null where the summary couldn't name it, its title where it is one of the user's own windows, not T3 Code's, and for a T3 Code window, whose app is always T3_APP_NAME, the thread it shows, or null where its title names none. */
+export type ScreenWindow = Interval & { readonly app: string | null; readonly title: string | null; readonly thread: ShownThreadRef | null };
+
+/** T3 Code by the name people say. */
+export const T3_APP_NAME = "T3 Code";
 
 /** A sent mail. The report's timeline shows its subject on hover. */
 export type SentMail = { readonly at: number; readonly mailbox: string; readonly subject: string };
@@ -137,7 +143,7 @@ export const dayWindows = (window: DayWindow, sources: Sources): WindowPiece[] =
  * An app as people say it: the last part of a reverse-DNS app id, a Windows program without ".exe", with a capital letter where the id has none or only capitals, such as "Mail" for org.example.Mail and "Winword" for WINWORD.EXE.
  */
 export const appName = (app: string): string => {
-  if (isT3Window({ app, title: null })) return "T3 Code";
+  if (isT3Window({ app, title: null })) return T3_APP_NAME;
   const program = /\.exe$/i.test(app);
   const name = (program ? app.slice(0, -".exe".length) : (app.split(".").at(-1) ?? app)).replace(/[-_]+/g, " ").trim();
   if (name === "") return app;
@@ -152,21 +158,21 @@ const ownWindow = (piece: WindowPiece): boolean =>
 export const ownTitles = (window: DayWindow, sources: Sources): Set<string> =>
   new Set(dayWindows(window, sources).flatMap((piece) => (piece.title !== null && ownWindow(piece) ? [piece.title] : [])));
 
+const shownThreadRef = (piece: WindowPiece, threads: readonly T3DayThread[]): ShownThreadRef | null => {
+  const shown = shownThread(piece, threads);
+  if (shown !== undefined) return { id: shown.id, title: shown.title };
+  const named = namedThreadTitle(piece);
+  return named === null ? null : { id: null, title: named };
+};
+
 const screenWindows = (windows: readonly WindowPiece[], sources: Sources): ScreenWindow[] => {
   const threads = sources.t3.ok ? sources.t3.value.dayThreads : [];
-  return windows.flatMap((piece) =>
-    (piece.app === null && piece.title === null) || piece.app === REDACTED || piece.title === REDACTED
-      ? []
-      : [
-          {
-            start: piece.start,
-            end: piece.end,
-            app: piece.app === null ? null : appName(piece.app),
-            title: ownWindow(piece) ? piece.title : null,
-            thread: shownThread(piece, threads)?.id ?? null,
-          },
-        ],
-  );
+  return windows.flatMap((piece): ScreenWindow[] => {
+    if ((piece.app === null && piece.title === null) || piece.app === REDACTED || piece.title === REDACTED) return [];
+    const interval = { start: piece.start, end: piece.end };
+    if (isT3Window(piece)) return [{ ...interval, app: T3_APP_NAME, title: null, thread: shownThreadRef(piece, threads) }];
+    return [{ ...interval, app: piece.app === null ? null : appName(piece.app), title: piece.title, thread: null }];
+  });
 };
 
 const dayThreads = (window: DayWindow, sources: Sources, summary: Summary | null, corrections: Corrections): Timeline["threads"] => {

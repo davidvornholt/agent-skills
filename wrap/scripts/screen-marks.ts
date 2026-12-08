@@ -1,19 +1,17 @@
-// The user's screen time as the timeline draws it: the screen row, which draws the whole day's as stretches, each in one area and coloured by it, and the screen time of each task's row (task-rows.ts), with what each stretch's card says.
+// The user's screen time as the timeline draws it: the screen row, which draws the whole day's as stretches, each in one area and coloured by it, and the screen time of each task's row (task-rows.ts), with what each stretch's card says. A card lists what was in front in its stretch, window by window, so it can say what the time went to.
 //
 // A stretch starts at a piece of the timeline and takes in each later piece of the same area that starts less than SWITCH_GRACE_MINUTES after the stretch's current end, with whatever lies between: switches too short to draw. Time in no area makes stretches the same way, so the stretches never overlap and show the day in the order it went.
 
 import { compareText } from "./compare.ts";
 import { toBerlinIso } from "./day.ts";
-import { clip, type Interval, joinGaps, totalMs } from "./intervals.ts";
+import { clip, type Interval, joinGaps, subtract, totalMs } from "./intervals.ts";
 import type { TimelinePiece } from "./metrics.ts";
-import { label, type ScreenMark, type TimelineRow } from "./report-document.ts";
-import { projectLabel, type Timeline, threadTitle } from "./timeline.ts";
+import { type Front, IN_FRONT_PER_LIST, type InFront, label, type ScreenMark, type TimelineRow } from "./report-document.ts";
+import { projectLabel, type ScreenWindow, T3_APP_NAME, type Timeline, threadTitle } from "./timeline.ts";
 
 /** A stretch passes over a switch away shorter than this. */
 export const SWITCH_GRACE_MINUTES = 2;
-/** What a stretch's card names, those with the most time first, and the least time an app or window needs in the stretch to be named. */
-export const APPS_PER_MARK = 5;
-export const WINDOWS_PER_MARK = 3;
+/** The projects and prompted threads a stretch's card names, those with the most time first, and the least time a project needs in the stretch to be named. */
 export const PROJECTS_PER_MARK = 5;
 export const THREADS_PER_MARK = 5;
 export const NAMED_MIN_MINUTES = 1;
@@ -74,11 +72,86 @@ const promptedIn = (stretch: Stretch, timeline: Timeline, names: ReadonlyMap<str
     .toSorted((a, b) => a.at - b.at || compareText(a.name, b.name))
     .map((thread) => label(thread.name));
 
+/** A stretch of screen time with one window in front, as the timeline's windows give it, or with none (app, title and thread all null) where no window was recorded. */
+export type Segment = Interval & Pick<ScreenWindow, "app" | "title" | "thread">;
+
+/** The screen time in pieces window by window, and the time no window was recorded for as segments without one. */
+export const segmentsOf = (pieces: readonly Interval[], windows: readonly ScreenWindow[]): Segment[] => {
+  const known = windows.flatMap((window) =>
+    pieces.flatMap((piece): Segment[] => {
+      const start = Math.max(piece.start, window.start);
+      const end = Math.min(piece.end, window.end);
+      return end > start ? [{ start, end, app: window.app, title: window.title, thread: window.thread }] : [];
+    }),
+  );
+  const unrecorded = subtract(pieces, known).map((interval): Segment => ({ ...interval, app: null, title: null, thread: null }));
+  return [...known, ...unrecorded].toSorted((a, b) => a.start - b.start);
+};
+
+/** A separator and the last part of a window's title after it, such as " - Mozilla Thunderbird". */
+const TITLE_END = /\s+[-–—|·]\s+([^-–—|·]+)$/u;
+
+/** A window's title without the end that names its app, such as "Inbox" for "Inbox - Mail" in Mail, because a card names the app beside the title; null where nothing else is left. */
+export const titleBesideApp = (title: string, app: string | null): string | null => {
+  const end = TITLE_END.exec(title);
+  if (app === null || end === null || !(end[1] ?? "").toLowerCase().includes(app.toLowerCase())) return title;
+  const rest = title.slice(0, end.index).trim();
+  return rest === "" ? null : rest;
+};
+
+/** What a segment shows, without its time, under a key that two segments of the same window share. */
+const frontOf = (segment: Segment, names: ReadonlyMap<string, string>): { readonly key: string; readonly front: Front } => {
+  const { app, title, thread } = segment;
+  if (app === T3_APP_NAME) {
+    if (thread === null) return { key: "thread", front: { kind: "thread" } };
+    const name = (thread.id === null ? undefined : names.get(thread.id)) ?? (thread.title || "Untitled thread");
+    return { key: `thread:${thread.id ?? ""}:${name}`, front: { kind: "thread", name: label(name) } };
+  }
+  if (app === null && title === null) return { key: "unrecorded", front: { kind: "unrecorded" } };
+  const shown = title === null ? null : titleBesideApp(title, app);
+  return {
+    key: `window:${app ?? ""}:${shown ?? ""}`,
+    front: { kind: "window", ...(app === null ? {} : { app: label(app) }), ...(shown === null ? {} : { title: label(shown) }) },
+  };
+};
+
+/** The name a list of what was in front is sorted by where two had the same time. */
+const nameOfFront = (front: Front): string => {
+  switch (front.kind) {
+    case "window":
+      return `${front.app ?? ""} ${front.title ?? ""}`;
+    case "thread":
+      return front.name ?? "";
+    default:
+      return "";
+  }
+};
+
+/**
+ * What was in front in segments, in whole seconds, the longest first: every window, thread and stretch without a window, however short, so even a minute made of a few glances says what it was. Of a list longer than Postlude takes, the longest are named and the rest given as one. A window whose time rounds to no second is left out, and so is a list of nothing but time no window was recorded for, which says no more than the card's minutes, such as on a day whose windows couldn't be read.
+ */
+export const inFrontOf = (segments: readonly Segment[], names: ReadonlyMap<string, string>): InFront[] => {
+  const byKey = new Map<string, { readonly front: Front; readonly segments: Segment[] }>();
+  for (const segment of segments) {
+    const { key, front } = frontOf(segment, names);
+    const entry = byKey.get(key) ?? { front, segments: [] };
+    entry.segments.push(segment);
+    byKey.set(key, entry);
+  }
+  const fronts = [...byKey.values()]
+    .map(({ front, segments: own }): InFront => ({ ...front, seconds: Math.round(totalMs(own) / 1000) }))
+    .filter((front) => front.seconds > 0)
+    .toSorted((a, b) => b.seconds - a.seconds || compareText(nameOfFront(a), nameOfFront(b)));
+  if (fronts.every((front) => front.kind === "unrecorded")) return [];
+  if (fronts.length <= IN_FRONT_PER_LIST) return fronts;
+  const rest = fronts.slice(IN_FRONT_PER_LIST - 1);
+  return [...fronts.slice(0, IN_FRONT_PER_LIST - 1), { kind: "more", count: rest.length, seconds: rest.reduce((sum, front) => sum + front.seconds, 0) }];
+};
+
+const withInFront = (inFront: readonly InFront[]): { readonly inFront?: readonly InFront[] } => (inFront.length === 0 ? {} : { inFront });
+
 const screenMark = (stretch: Stretch, timeline: Timeline, names: ReadonlyMap<string, string>, areaLabel: (category: string) => string): ScreenMark => {
   const screen = stretch.pieces;
-  const inStretch = timeline.windows.filter((window) => overlaps(window, stretch));
-  const apps = ranked(inStretch, screen, (window) => window.app).slice(0, APPS_PER_MARK);
-  const windows = ranked(inStretch, screen, (window) => window.title).slice(0, WINDOWS_PER_MARK);
   const projects = ranked(stretch.pieces, screen, (piece) => (piece.project === null ? null : projectLabel(piece.project)));
   const threads = promptedIn(stretch, timeline, names);
   return {
@@ -87,11 +160,10 @@ const screenMark = (stretch: Stretch, timeline: Timeline, names: ReadonlyMap<str
     end: toBerlinIso(stretch.end),
     ...(stretch.category === null ? {} : { area: label(areaLabel(stretch.category)) }),
     minutes: roundMinutes(totalMs(screen)),
-    ...(apps.length === 0 ? {} : { apps: apps.map(({ key, ms }) => ({ name: label(key), minutes: roundMinutes(ms) })) }),
+    ...withInFront(inFrontOf(segmentsOf(screen, timeline.windows), names)),
     ...(projects.length === 0 ? {} : { projects: projects.slice(0, PROJECTS_PER_MARK).map(({ key }) => label(key)) }),
     ...(threads.length === 0 ? {} : { threads: threads.slice(0, THREADS_PER_MARK) }),
     ...(threads.length > THREADS_PER_MARK ? { moreThreads: threads.length - THREADS_PER_MARK } : {}),
-    ...(windows.length === 0 ? {} : { windows: windows.map(({ key }) => label(key)) }),
   };
 };
 
@@ -105,21 +177,15 @@ export const screenRow = (timeline: Timeline, names: ReadonlyMap<string, string>
   };
 };
 
-/** A stretch of screen time with one window in front: its app and the title of the user's own window, as the timeline's windows give them, or neither where no window is known. */
-export type Segment = Interval & { readonly app: string | null; readonly title: string | null };
-
-/** A row's screen time as stretches joined across gaps shorter than SWITCH_GRACE_MINUTES, each with its minutes on screen, apps and window titles. The stretches take the row's area. */
-export const segmentMarks = (segments: readonly Segment[]): ScreenMark[] =>
+/** A row's screen time as stretches joined across gaps shorter than SWITCH_GRACE_MINUTES, each with its minutes on screen and what was in front. The stretches take the row's area. */
+export const segmentMarks = (segments: readonly Segment[], names: ReadonlyMap<string, string>): ScreenMark[] =>
   joinGaps(segments, SWITCH_GRACE_MINUTES * MINUTE_MS).map((stretch): ScreenMark => {
     const own = segments.filter((segment) => overlaps(segment, stretch));
-    const apps = ranked(own, own, (segment) => segment.app).slice(0, APPS_PER_MARK);
-    const windows = ranked(own, own, (segment) => segment.title).slice(0, WINDOWS_PER_MARK);
     return {
       kind: "screen",
       start: toBerlinIso(stretch.start),
       end: toBerlinIso(stretch.end),
       minutes: roundMinutes(totalMs(own)),
-      ...(apps.length === 0 ? {} : { apps: apps.map(({ key, ms }) => ({ name: label(key), minutes: roundMinutes(ms) })) }),
-      ...(windows.length === 0 ? {} : { windows: windows.map(({ key }) => label(key)) }),
+      ...withInFront(inFrontOf(own, names)),
     };
   });

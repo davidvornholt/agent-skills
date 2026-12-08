@@ -55,9 +55,14 @@ test("compose names the user's own window titles only on the timeline's cards an
   const { timeline, rest } = splitTimeline(payload);
   // The collected file holds titles in its parts too, so the test would notice if compose passed them on outside the timeline.
   expect(JSON.stringify(collected.reportInputs.parts)).toContain("Garden plan - Writer");
-  for (const title of ["Garden plan - Writer", "Inbox - Mail"]) {
-    expect(timeline).toContain(title);
+  // The cards name a window by its title without the end that repeats its app.
+  for (const [title, shown] of [
+    ["Garden plan - Writer", "Garden plan"],
+    ["Inbox - Mail", "Inbox"],
+  ]) {
+    expect(timeline).toContain(`"title":"${shown}"`);
     expect(rest).not.toContain(title);
+    expect(rest).not.toContain(`"${shown}"`);
   }
   expect(rest).not.toContain('"windows"');
   const ids = summary.windows.flatMap((window) => (window.app === null || window.app === "<redacted>" ? [] : [`"${window.app}"`]));

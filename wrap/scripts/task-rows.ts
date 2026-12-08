@@ -1,12 +1,12 @@
 // The timeline's rows of tasks: one group per area, and a row in it for each task of the day. A task is what the wrapping agent named from the day's threads and windows, such as "French exam" from a thread about the exam and the windows the user studied in. Each row draws the user's own screen time on the task and, apart from it, what agents did for it: their runs and the user's prompts.
 //
-// The user's screen time goes to a row window by window: a T3 Code window that shows a thread (areas.ts) to the row of that thread, and any other window to the task the agent gave its exact title. Time in an area that no row takes, such as a window in no task or T3 Code with no thread open, goes to the area's last row, "Other", so an area's rows add up to the area's time. Time in no area has no such row, because no heading gives it a total.
+// The user's screen time goes to a row window by window: a T3 Code window that shows a thread (areas.ts) to the row of that thread, and any other window to the task the agent gave its exact title. Time in an area that no row takes, such as a window in no task or T3 Code with no thread open, goes to the area's last row, "Other", so an area's rows add up to the area's time. Time in no area has no such row, because no heading gives it a total. Each row lists what was in front in it over the day, so a card says what even an Other row's time went to.
 
 import { apportion } from "./areas.ts";
 import { compareText } from "./compare.ts";
 import { toBerlinIso } from "./day.ts";
 import type { Collected } from "./day-report.ts";
-import { type Interval, subtract, totalMs, union } from "./intervals.ts";
+import { type Interval, totalMs, union } from "./intervals.ts";
 import {
   LABEL_MAX_LENGTH,
   label,
@@ -16,7 +16,7 @@ import {
   type TimelineMark,
   type TimelineRow,
 } from "./report-document.ts";
-import { type Segment, segmentMarks } from "./screen-marks.ts";
+import { inFrontOf, type Segment, segmentMarks, segmentsOf } from "./screen-marks.ts";
 import { outsideUserDay, projectLabel, type Timeline, type TimelineThread, threadTitle, UNCATEGORISED, withinUserDay } from "./timeline.ts";
 
 /** The threads in no task drawn as rows of their own per area, those with the most prompts and then the most agent time; the rest go to the area's last row. */
@@ -114,25 +114,21 @@ const drawnThreads = (timeline: Timeline): TimelineThread[] =>
     return runs.length > 0 || thread.prompts.length > 0 ? [{ ...thread, runs, pullRequests }] : [];
   });
 
-/** What a stretch of screen time with one window in front belongs to: the thread a T3 Code window shows, or the window's exact title. */
-type Attributed = Segment & { readonly thread: string | null };
-
-/** The area's screen time window by window, and the time no known window was in front of as segments without one. */
-const segmentsIn = (timeline: Timeline, category: string | null): Attributed[] => {
-  const pieces = timeline.pieces.filter((piece) => piece.category === category);
-  const known = timeline.windows.flatMap((window) =>
-    pieces.flatMap((piece): Attributed[] => {
-      const start = Math.max(piece.start, window.start);
-      const end = Math.min(piece.end, window.end);
-      return end > start ? [{ start, end, app: window.app, title: window.title, thread: window.thread }] : [];
-    }),
+/** The area's screen time window by window, and the time no window was recorded for as segments without one. */
+const segmentsIn = (timeline: Timeline, category: string | null): Segment[] =>
+  segmentsOf(
+    timeline.pieces.filter((piece) => piece.category === category),
+    timeline.windows,
   );
-  const unknown = subtract(pieces, known).map((interval): Attributed => ({ ...interval, app: null, title: null, thread: null }));
-  return [...known, ...unknown].toSorted((a, b) => a.start - b.start);
-};
 
-/** A row before it is drawn: what it is called, its threads, and the screen time it takes. */
-type Entry = { readonly label: string; readonly note?: string; readonly threads: readonly TimelineThread[]; readonly segments: readonly Segment[] };
+/** A row before it is drawn: what it is called, its threads, the screen time it takes, and whether it is its group's last row, which takes what no other does. */
+type Entry = {
+  readonly label: string;
+  readonly note?: string;
+  readonly threads: readonly TimelineThread[];
+  readonly segments: readonly Segment[];
+  readonly rest?: true;
+};
 
 const startOf = (entry: Entry): number => Math.min(...entry.segments.map((segment) => segment.start), ...entry.threads.map(firstActivity));
 
@@ -172,11 +168,12 @@ export const areaGroups = (
     const rest = ranked.slice(THREADS_PER_AREA);
     const inArea = tasks.flatMap((task, index) => (task.area === category ? [index] : []));
     // The key of the row a segment goes to: a task's index, a thread's id, "threads" for a thread of the last row, or "rest" for the area's other time.
-    const keyOf = (segment: Attributed): number | string => {
-      const task = segment.thread === null ? (segment.title === null ? undefined : taskOfWindow.get(segment.title)) : taskOfThread.get(segment.thread);
+    const keyOf = (segment: Segment): number | string => {
+      const shown = segment.thread?.id ?? null;
+      const task = shown === null ? (segment.title === null ? undefined : taskOfWindow.get(segment.title)) : taskOfThread.get(shown);
       if (task !== undefined) return inArea.includes(task) ? task : "rest";
-      if (own.some((thread) => thread.id === segment.thread)) return segment.thread as string;
-      return rest.some((thread) => thread.id === segment.thread) ? "threads" : "rest";
+      if (shown !== null && own.some((thread) => thread.id === shown)) return shown;
+      return rest.some((thread) => thread.id === shown) ? "threads" : "rest";
     };
     const segments = Map.groupBy(segmentsIn(timeline, category), keyOf);
     const taken = (key: number | string) => segments.get(key) ?? [];
@@ -206,20 +203,23 @@ export const areaGroups = (
     const others = [...taken("threads"), ...(category === null ? [] : taken("rest"))];
     if (rest.length > 0 || others.length > 0) {
       const named = category === null ? (rest.length === 1 ? "One other thread" : `${rest.length} other threads`) : OTHER_ROW;
-      entries.push({ label: named, ...(rest.length === 0 ? {} : { note: namesOf(rest.map(nameOf)) }), threads: rest, segments: others });
+      entries.push({ label: named, ...(rest.length === 0 ? {} : { note: namesOf(rest.map(nameOf)) }), threads: rest, segments: others, rest: true });
     }
     const minutes = minutesOf(collected, category, entries);
     const colour = category === null ? {} : { area: label(area) };
     const totalled = timeline.status !== "missing" && (category === null || entries.length > 1);
-    const rows = entries.map(
-      (entry, index): TimelineRow => ({
+    const rows = entries.map((entry, index): TimelineRow => {
+      const inFront = inFrontOf(entry.segments, names);
+      return {
         label: entry.label,
         ...(entry.note === undefined ? {} : { note: entry.note }),
         ...colour,
         ...(totalled ? { total: { minutes: minutes[index] as number } } : {}),
-        marks: [...segmentMarks(entry.segments), ...threadMarks(entry.threads, refs)],
-      }),
-    );
+        ...(entry.rest === undefined ? {} : { rest: entry.rest }),
+        ...(inFront.length === 0 ? {} : { inFront }),
+        marks: [...segmentMarks(entry.segments, names), ...threadMarks(entry.threads, refs)],
+      };
+    });
     return rows.length === 0 ? [] : [{ title: label(area), rows }];
   });
 };
