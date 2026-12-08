@@ -215,12 +215,9 @@ describe("the agent's lines, areas and moments", () => {
       ["t-docs", "code"],
       ["t-deploy", "admin"],
     ]);
-    // The night build has no area, so the line and both its threads take the tidy thread's.
+    // The night build has no area, so the line and both its threads take the tidy thread's. The night build and the deploy watch ran only outside the user's day, which the timeline leaves out, so the line starts with the tidy thread and the deploy has no row.
     const lines = [{ name: "Builds and tests", threads: ["t-night", "t-tidy"] }];
-    expect(groupsOf({ lines }).slice(2)).toEqual([
-      ["Code", ["Builds and tests", "Fix the parser", "Write docs"]],
-      ["Not categorised", ["Watch the deploy"]],
-    ]);
+    expect(groupsOf({ lines }).slice(2)).toEqual([["Code", ["Fix the parser", "Builds and tests", "Write docs"]]]);
     expect(corrected({ lines }).collected.timeline.threads.items.find((thread) => thread.id === "t-night")?.category).toBe("code");
   });
 

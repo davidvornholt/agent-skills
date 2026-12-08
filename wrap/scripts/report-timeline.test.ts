@@ -15,7 +15,9 @@ const written = (fields: Partial<Written> = {}): Written => ({ titles: [], names
 const at = (iso: string) => Date.parse(iso);
 const iso = (ms: number) => toBerlinIso(ms);
 
-const block = timelineBlock(collected, "Timeline", written({ titles: TITLES, names: NAMES }));
+// The fixture's night build, deploy watch and first pull request fall outside the user's day, which the drawn timeline leaves out, so most tests draw the whole journal day.
+const whole: Collected = { ...collected, timeline: { ...collected.timeline, userDay: null } };
+const block = timelineBlock(whole, "Timeline", written({ titles: TITLES, names: NAMES }));
 
 const withTimeline = (changes: Partial<Collected["timeline"]>, inputs: Partial<Collected["reportInputs"]> = {}): Collected => ({
   ...collected,
@@ -24,7 +26,7 @@ const withTimeline = (changes: Partial<Collected["timeline"]>, inputs: Partial<C
 });
 const none = { status: "complete" as const, items: [] };
 const quiet = { appointments: none, landedPrs: none, parts: [] };
-const bare = { status: "complete" as const, pieces: [], windows: [], threads: none, sentMail: { status: "complete" as const, items: [] } };
+const bare = { status: "complete" as const, pieces: [], windows: [], threads: none, sentMail: { status: "complete" as const, items: [] }, userDay: null };
 const thread = (fields: Partial<TimelineThread> & Pick<TimelineThread, "id" | "title">): TimelineThread => ({
   project: "~/dev/postlude",
   category: "code",
@@ -71,7 +73,18 @@ describe("timelineBlock", () => {
     expect(row(block, "Parts").marks).toEqual(
       collected.reportInputs.parts.map((part, index) => ({ kind: "part", start: part.start, end: part.end, number: index + 1, title: TITLES[index] ?? "" })),
     );
-    expect(row(block, "Parts").marks[0]).toMatchObject({ start: "2026-10-29T04:00:00+01:00", end: "2026-10-29T13:00:00+01:00" });
+    // The first part starts with the user's screen time, not with the pull request agents landed at 04:00.
+    expect(row(block, "Parts").marks[0]).toMatchObject({ start: "2026-10-29T08:00:00+01:00", end: "2026-10-29T13:00:00+01:00" });
+  });
+
+  test("leaves out what agents did outside the user's day, from their first screen time, prompt or sent mail to their last", () => {
+    const drawn = timelineBlock(collected, "Timeline", written({ names: NAMES }));
+    // The night build ran only before the user's first screen time, and the deploy watch only after their last mail.
+    expect(
+      drawn.groups.flatMap((group) => group.rows.map((entry) => entry.label)).filter((label) => label === "Night build" || label === "Watch the deploy"),
+    ).toEqual([]);
+    expect(row(drawn, "Pull requests").marks.map((mark) => ("at" in mark ? mark.at : mark.start))).toEqual(["2026-10-29T16:00:00+01:00"]);
+    expect(row(drawn, "Sent mail").marks).toHaveLength(4);
   });
 
   test("draws the screen time in one row of stretches, each in one area, with its minutes, apps, projects, prompted threads and window titles", () => {
@@ -426,7 +439,7 @@ describe("timelineBlock", () => {
 
   test("draws each line of work as one row under the area the agent gave it, with all its threads' marks and their names in its note", () => {
     const drawn = timelineBlock(
-      collected,
+      whole,
       "Timeline",
       written({
         names: NAMES,

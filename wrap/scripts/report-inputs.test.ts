@@ -4,7 +4,7 @@ import { clip } from "./intervals.ts";
 import { buildReportInputs } from "./report-inputs.ts";
 import type { Sources } from "./sources.ts";
 import { event, sources, WINDOW } from "./testing/fixtures.ts";
-import { buildTimeline, partAt, partBounds } from "./timeline.ts";
+import { buildTimeline, outsideUserDay, partAt, partBounds, withinUserDay } from "./timeline.ts";
 
 const inputs = (changes: Partial<Sources> = {}) => {
   const all = { ...sources, ...changes };
@@ -23,9 +23,9 @@ test("builds the parts and lists of a day with all sources", () => {
     parts: [
       {
         // The pull request at the start of the day and the run clipped to it come before the screen time, and lunch runs until the next part.
-        start: "2026-10-29T04:00:00+01:00",
+        start: "2026-10-29T08:00:00+01:00",
         end: "2026-10-29T13:00:00+01:00",
-        clock: "04:00–13:00",
+        clock: "08:00–13:00",
         // The minute away at 09:40 counts toward the agents' time alone.
         screenMinutes: 239,
         t3Minutes: 209,
@@ -323,22 +323,23 @@ test("explains every gap in the collected problems", () => {
   expect(collected.window).toEqual({ start: "2026-10-29T04:00:00+01:00", end: "2026-10-30T04:00:00+01:00" });
 });
 
-test("prints each part's time range over everything placed in it", () => {
+test("prints each part's time range over everything placed in it, but not over what agents did outside the user's day", () => {
   const timeline = buildTimeline(WINDOW, sources);
   const { parts, handedOffTasks, settledThreads, landedPrs, closedPrs, appointments } = buildReportInputs(WINDOW, sources, timeline);
   const bounds = partBounds(WINDOW, timeline);
   const instant = (part: number | null, what: string, iso: string) => ({ part, what, start: Date.parse(iso), end: Date.parse(iso) });
+  const byAgents = (part: number | null, what: string, iso: string) => (outsideUserDay(timeline, Date.parse(iso)) ? [] : [instant(part, what, iso)]);
   const placed = [
     ...handedOffTasks.items.map((task) => instant(task.part, task.title, task.doneAt)),
-    ...settledThreads.items.map((thread) => instant(thread.part, thread.title, thread.settledAt)),
-    ...landedPrs.items.map((pr) => instant(pr.part, pr.title, pr.mergedAt)),
-    ...closedPrs.items.map((pr) => instant(pr.part, pr.title, pr.closedAt)),
+    ...settledThreads.items.flatMap((thread) => byAgents(thread.part, thread.title, thread.settledAt)),
+    ...landedPrs.items.flatMap((pr) => byAgents(pr.part, pr.title, pr.mergedAt)),
+    ...closedPrs.items.flatMap((pr) => byAgents(pr.part, pr.title, pr.closedAt)),
     ...appointments.items.flatMap((event) =>
       event.start === null || event.end === null ? [] : [{ part: event.part, what: event.title, start: Date.parse(event.start), end: Date.parse(event.end) }],
     ),
     // An agent run belongs to every part whose bound it overlaps, and a prompt to the part it falls in.
     ...timeline.threads.items.flatMap((thread) => [
-      ...thread.runs.flatMap((run) => bounds.map((_, index) => ({ part: index, what: thread.title, ...run }))),
+      ...withinUserDay(timeline, thread.runs).flatMap((run) => bounds.map((_, index) => ({ part: index, what: thread.title, ...run }))),
       ...thread.prompts.map((prompt) => ({ part: partAt(bounds, prompt.at), what: thread.title, start: prompt.at, end: prompt.at })),
     ]),
   ];

@@ -18,7 +18,7 @@ import {
   type TimelineRow,
 } from "./report-document.ts";
 import { screenRow } from "./screen-marks.ts";
-import { projectLabel, type TimelineThread, threadTitle, UNCATEGORISED } from "./timeline.ts";
+import { outsideUserDay, projectLabel, type Timeline, type TimelineThread, threadTitle, UNCATEGORISED, withinUserDay } from "./timeline.ts";
 
 /** The threads outside the agent's lines of work drawn as rows of their own per area, those with the most prompts and then the most agent time; the rest share one row. */
 export const THREADS_PER_AREA = 5;
@@ -58,10 +58,11 @@ const eventGroup = (collected: Collected): TimelineGroup => {
       : [{ kind: "appointment", ...span({ start: Date.parse(event.start), end: Date.parse(event.end) }), title: label(event.title) }],
   );
   if (timed.length > 0) rows.push({ label: "Appointments", marks: timed });
-  if (landedPrs.items.length > 0) {
+  const drawnPrs = landedPrs.items.filter((pr) => !outsideUserDay(collected.timeline, Date.parse(pr.mergedAt)));
+  if (drawnPrs.length > 0) {
     rows.push({
       label: "Pull requests",
-      marks: landedPrs.items.map(
+      marks: drawnPrs.map(
         (pr): TimelineMark => ({
           kind: "pullRequest",
           at: iso(Date.parse(pr.mergedAt)),
@@ -157,17 +158,26 @@ type ThreadRow = { readonly name: string | undefined; readonly threads: readonly
 /**
  * One group per area, in the summary's order of areas and with threads in no area last, so a thread sits under the area its screen time went to. Each of the agent's lines of work is a row, and each other thread one too, up to THREADS_PER_AREA per area, in the order they started; the rest share a last row.
  */
+/** The threads as the timeline draws them: their runs and landed pull requests within the user's day, and only those with something left there. */
+const drawnThreads = (timeline: Timeline): TimelineThread[] =>
+  timeline.threads.items.flatMap((thread) => {
+    const runs = withinUserDay(timeline, thread.runs);
+    const pullRequests = thread.pullRequests.filter((pr) => !outsideUserDay(timeline, pr.mergedAt));
+    return runs.length > 0 || thread.prompts.length > 0 ? [{ ...thread, runs, pullRequests }] : [];
+  });
+
 const lineGroups = (collected: Collected, written: Written): TimelineGroup[] => {
   const refs = new Map(collected.reportInputs.landedPrs.items.map((pr) => [`${pr.repository}#${pr.number}`, pullRequestRef(pr)]));
   const { names, lines } = written;
-  const threads = new Map(collected.timeline.threads.items.map((thread) => [thread.id, thread]));
+  const drawn = drawnThreads(collected.timeline);
+  const threads = new Map(drawn.map((thread) => [thread.id, thread]));
   const inLine = new Set(lines.flatMap((line) => line.threads));
   const nameOf = (thread: TimelineThread) => names.get(thread.id) ?? threadTitle(thread);
   const order = [...Object.keys(collected.timeline.categoryLabels), null];
   return order.flatMap((category): TimelineGroup[] => {
     const area = areaLabel(collected, category);
     const colour = category === null ? {} : { area: label(area) };
-    const ranked = collected.timeline.threads.items
+    const ranked = drawn
       .filter((thread) => thread.category === category && !inLine.has(thread.id))
       .toSorted((a, b) => b.prompts.length - a.prompts.length || totalMs(b.runs) - totalMs(a.runs) || compareText(a.title, b.title) || compareText(a.id, b.id));
     const rest = ranked.slice(THREADS_PER_AREA);
