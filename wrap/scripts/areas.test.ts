@@ -54,6 +54,11 @@ describe("correctedSummary", () => {
     });
   });
 
+  test("leaves out a correction to an area the summary doesn't have, as a stored day's can name after the areas change", () => {
+    expect(correctedSummary(summary, DAY, [], corrections({ "Garden plan - Writer": "garden" }))).toBe(summary);
+    expect(correctedSummary(named("Tidy tests"), DAY, [tidy], corrections({}, { "t-tidy": "garden" }))).toEqual(named("Tidy tests"));
+  });
+
   test("gives a T3 Code window that names a thread the area the agent gave the thread, and the thread's project", () => {
     const moved = read(correctedSummary(named("Tidy tests"), DAY, [tidy], corrections({}, { "t-tidy": "admin" })));
     expect(moved.timeline.slice(5, 7)).toEqual([

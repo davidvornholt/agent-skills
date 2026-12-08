@@ -361,7 +361,10 @@ const momentsOf = (value: unknown, collected: Collected): KeyMoment[] => {
 /**
  * Reads the agent's JSON and composes the day's report document from it, with the day collected again with its tasks' areas, which the stored metrics then come from.
  */
-export const composeDocument = (raw: string, collected: Collected): { readonly reportDocument: ReportDocument; readonly collected: Collected } => {
+export const composeDocument = (
+  raw: string,
+  collected: Collected,
+): { readonly reportDocument: ReportDocument; readonly collected: Collected; readonly corrections: Corrections } => {
   let value: unknown;
   try {
     value = JSON.parse(raw);
@@ -380,7 +383,7 @@ export const composeDocument = (raw: string, collected: Collected): { readonly r
   const parts = partsOf(report.blocks, corrected);
   const blocks = composeBlocks(report.blocks, "blocks", { collected: corrected, names, tasks, moments, parts });
   if (blocks.length === 0) fail("blocks", "make an empty report.");
-  return { reportDocument: { version: REPORT_DOCUMENT_VERSION, blocks }, collected: corrected };
+  return { reportDocument: { version: REPORT_DOCUMENT_VERSION, blocks }, collected: corrected, corrections };
 };
 
 /** A model ID as people say it, such as "Claude Opus 5.5" for claude-opus-5-5. An unknown ID stays as it is. */
@@ -399,10 +402,19 @@ export const modelDisplayName = (id: string): string => {
   return id;
 };
 
-/** The stdin of `postlude agent-area check <day>` and `postlude agent-area put <day>`. */
-export const agentAreaPayload = (collected: Collected, reportDocument: ReportDocument, model: string) => ({
+/** The longest window title Postlude keeps in a day's corrections. */
+const STORED_TITLE_MAX_LENGTH = 1000;
+
+/**
+ * The stdin of `postlude agent-area check <day>` and `postlude agent-area put <day>`. Postlude keeps the corrections, so `wrap.ts remeasure` can measure the day again with them; a window whose title is too long for it is left out of them, and measured again keeps the area the rules give it.
+ */
+export const agentAreaPayload = (collected: Collected, reportDocument: ReportDocument, corrections: Corrections, model: string) => ({
   dayMetrics: collected.dayMetrics,
   metricsVersion: collected.dayMetrics.metricsVersion,
   reportDocument,
   reportModel: modelDisplayName(model),
+  areaCorrections: {
+    threads: Object.fromEntries(corrections.threads),
+    windows: Object.fromEntries([...corrections.windows].filter(([title]) => title.length <= STORED_TITLE_MAX_LENGTH)),
+  },
 });

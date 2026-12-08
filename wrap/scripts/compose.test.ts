@@ -333,9 +333,30 @@ test("modelDisplayName writes model IDs as people say them", () => {
   expect(modelDisplayName("local-model")).toBe("local-model");
 });
 
-test("the payload is what postlude agent-area check and put take", () => {
-  const document = documentOf(COMPOSITION);
-  const payload = agentAreaPayload(collected, document, "gpt-5");
-  expect(Object.keys(payload).toSorted()).toEqual(["dayMetrics", "metricsVersion", "reportDocument", "reportModel"]);
-  expect(payload).toMatchObject({ metricsVersion: collected.dayMetrics.metricsVersion, reportModel: "GPT-5", reportDocument: document });
+test("the payload is what postlude agent-area check and put take, with the tasks' areas for measuring the day again", () => {
+  const composed = composeDocument(
+    JSON.stringify({ ...COMPOSITION, tasks: [{ name: "Release", area: "admin", threads: ["t-night"], windows: ["Garden plan - Writer"] }] }),
+    collected,
+  );
+  const payload = agentAreaPayload(composed.collected, composed.reportDocument, composed.corrections, "gpt-5");
+  expect(Object.keys(payload).toSorted()).toEqual(["areaCorrections", "dayMetrics", "metricsVersion", "reportDocument", "reportModel"]);
+  expect(payload).toMatchObject({
+    metricsVersion: collected.dayMetrics.metricsVersion,
+    reportModel: "GPT-5",
+    reportDocument: composed.reportDocument,
+    areaCorrections: { threads: { "t-night": "admin" }, windows: { "Garden plan - Writer": "admin" } },
+  });
+  const long = agentAreaPayload(
+    collected,
+    composed.reportDocument,
+    {
+      threads: new Map(),
+      windows: new Map([
+        ["x".repeat(1000), "admin"],
+        ["y".repeat(1001), "admin"],
+      ]),
+    },
+    "gpt-5",
+  );
+  expect(Object.keys(long.areaCorrections.windows)).toEqual(["x".repeat(1000)]);
 });

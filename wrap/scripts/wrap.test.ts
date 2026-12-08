@@ -28,6 +28,7 @@ test("compose prints the stdin for postlude agent-area check and put", async () 
   expect(payload.dayMetrics).toEqual(collected.dayMetrics);
   expect(payload.metricsVersion).toBe(11);
   expect(payload.reportModel).toBe("Claude Opus 5.5");
+  expect(payload.areaCorrections).toEqual({ threads: {}, windows: {} });
   expect(payload.reportDocument.version).toBe(1);
   expect(payload.reportDocument.blocks[0]).toEqual({ kind: "paragraph", text: ["A calm day."] });
 });
@@ -45,10 +46,13 @@ const splitTimeline = (payload: unknown) => {
   return { timeline: JSON.stringify(timelines), rest };
 };
 
-test("compose names the user's own window titles only on the timeline's cards, and never an app id, T3 Code's own title or a redacted one", async () => {
+test("compose names the user's own window titles only on the timeline's cards and in the tasks' corrections, and never an app id, T3 Code's own title or a redacted one", async () => {
   const result = await run(["compose", collectedFile, "--model", "claude-opus-5-5"], TEXT);
   expect(result.exitCode).toBe(0);
-  const { timeline, rest } = splitTimeline(JSON.parse(result.stdout));
+  // Postlude keeps the titles of the tasks' windows to measure the day again, and never shows them or sends them to a model; this report has no tasks.
+  const { areaCorrections, ...payload } = JSON.parse(result.stdout);
+  expect(areaCorrections).toEqual({ threads: {}, windows: {} });
+  const { timeline, rest } = splitTimeline(payload);
   // The collected file holds titles in its parts too, so the test would notice if compose passed them on outside the timeline.
   expect(JSON.stringify(collected.reportInputs.parts)).toContain("Garden plan - Writer");
   for (const title of ["Garden plan - Writer", "Inbox - Mail"]) {
