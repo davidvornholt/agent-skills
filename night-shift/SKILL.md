@@ -33,7 +33,7 @@ Before starting a worker, look for a task that clearly plans its work. Once the 
 
 ## Resolving issues
 
-Before starting workers, list the open issues of the owners `davidvornholt`, `prosabridge`, `fes-kirchheim`, `cg-bibi`, and `atrium-schule`, and triage them in one read-only pass against each repository's `origin/main`:
+Before starting workers, list the open issues of the owners `davidvornholt`, `prosabridge`, `fes-kirchheim`, and `cg-bibi`, and triage them in one read-only pass against each repository's `origin/main`:
 
 - Labelled `not-for-agents`: leave it, even when it looks fixed.
 - Already fixed, or made obsolete by later work: close it with one comment naming the commit.
