@@ -297,14 +297,16 @@ const areaIdOf = (value: unknown, path: string, collected: Collected): string =>
   return value;
 };
 
-/** Ids or titles a task lists, each one the day has and no earlier task lists. */
+/** Ids or titles a task lists, each one the day has and no earlier task lists. The list may be empty, because a task needs only threads or windows (tasksOf). */
 const membersOf = (value: unknown, path: string, known: ReadonlySet<string>, seen: Map<string, string>, unknown: string): string[] => {
   if (value === undefined) return [];
-  return listOf(value, path, (member, at) => {
+  if (!Array.isArray(value)) fail(path, "is not a list.");
+  return value.map((member, index) => {
+    const at = `${path}[${index}]`;
     if (typeof member !== "string" || !known.has(member)) fail(at, unknown);
     const earlier = seen.get(member);
     if (earlier !== undefined) fail(at, `is already in ${earlier}; it belongs to one task.`);
-    seen.set(member, at.slice(0, at.lastIndexOf(".")));
+    seen.set(member, path.slice(0, path.lastIndexOf(".")));
     return member;
   });
 };

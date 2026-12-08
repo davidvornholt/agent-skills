@@ -230,6 +230,18 @@ describe("the agent's tasks and moments", () => {
     ]);
   });
 
+  test("take an empty list of threads or windows beside the other, as SKILL.md's shape writes both", () => {
+    const tasks = [
+      { name: "Garden plan", area: "admin", threads: [], windows: ["Garden plan - Writer"] },
+      { name: "Docs", area: "code", threads: ["t-docs"], windows: [] },
+    ];
+    expect(groupsOf({ tasks }).slice(2)).toEqual([
+      ["Mail", ["Other"]],
+      ["Code", ["Fix the parser", "Tidy tests", "Docs", "Other"]],
+      ["Admin", ["Garden plan", "Other"]],
+    ]);
+  });
+
   test("move a window of an app the summary couldn't name, as the parts list it", () => {
     if (!sources.summary.ok) throw new Error("The fixture has a summary.");
     const raw = sources.summary.value as typeof summary;
@@ -293,6 +305,8 @@ describe("the agent's tasks and moments", () => {
     refuses({ tasks: [{ name: "X", area: "garden", threads: ["t-docs"] }] }, "tasks[0].area: is not an area id; the areas are mail, code, admin.");
     refuses({ tasks: [{ name: "X", threads: ["t-docs"] }] }, "tasks[0].area: is not an area id");
     refuses({ tasks: [{ name: "X", area: "code" }] }, "tasks[0]: has no threads and no windows; a task needs at least one.");
+    refuses({ tasks: [{ name: "X", area: "code", threads: [], windows: [] }] }, "tasks[0]: has no threads and no windows; a task needs at least one.");
+    refuses({ tasks: [{ name: "X", area: "code", threads: "t-docs" }] }, "tasks[0].threads: is not a list.");
     refuses({ tasks: [{ name: "X", area: "admin", windows: ["Garden plan"] }] }, "tasks[0].windows[0]: is not the exact title of one of the day's windows");
     refuses({ tasks: [{ name: "X", area: "code", windows: ["T3 Code (Beta)"] }] }, "T3 Code's windows follow their threads.");
     refuses({ moments: [{ at: "2026-10-30T04:00+01:00", label: "Late" }] }, "moments[0].at: is not an instant within the journal day");
