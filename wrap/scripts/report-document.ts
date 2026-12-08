@@ -25,9 +25,9 @@ export type ScreenMark = {
   readonly kind: "screen";
   readonly start: string;
   readonly end: string;
-  /** The stretch's area, one of the block's areas; a stretch without one is time in no area. */
+  /** The stretch's area, one of the block's areas. On the screen row, a stretch without one is time in no area; on a row of tasks or threads (task-rows.ts), every stretch leaves it out and takes the row's. */
   readonly area?: string;
-  /** The area's screen time inside the stretch, without the gaps it joins. */
+  /** The screen time inside the stretch, of its area on the screen row and of its row elsewhere, without the gaps it joins. */
   readonly minutes: number;
   readonly apps?: readonly { readonly name: string; readonly minutes: number }[];
   /** The T3 projects the stretch went to, most time first. */
