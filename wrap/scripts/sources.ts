@@ -89,6 +89,10 @@ export type T3DayThread = {
   readonly firstPromptAt: string | null;
   /** Who wrote the thread's first message, on any day: the user, a scheduled task, or another thread's agent; null when T3 wrote it. */
   readonly startedBy: T3Author | null;
+  /** Whether the thread's first message came from a scheduled task that runs on a clock, at a fixed time or every so often, rather than once or on a webhook. */
+  readonly startedByRepeatingTask: boolean;
+  /** Whether the thread's first message runs this skill, as `/wrap today.` does. */
+  readonly wraps: boolean;
   /** Each pull request once, with the earliest link among the thread and its subagents. */
   readonly pullRequests: readonly T3PullRequest[];
 };

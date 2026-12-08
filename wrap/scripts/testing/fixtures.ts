@@ -230,6 +230,8 @@ export const sources: Sources = {
           project: "~/dev/nix-config",
           firstPromptAt: "2026-10-28T20:00:00.000Z",
           startedBy: "phone",
+          startedByRepeatingTask: false,
+          wraps: false,
           pullRequests: [],
         },
         {
@@ -238,6 +240,8 @@ export const sources: Sources = {
           project: "~/dev/postlude",
           firstPromptAt: "2026-10-29T08:20:00.000Z",
           startedBy: "user",
+          startedByRepeatingTask: false,
+          wraps: false,
           pullRequests: [
             // Merged as the journal day ended, so it belongs to the next day.
             pullRequest({ repository: "davidvornholt/pim", number: 3, linkedAt: "2026-10-29T09:30:00.000Z", mergedAt: "2026-10-30T03:00:00Z" }),
@@ -249,13 +253,33 @@ export const sources: Sources = {
           project: "~/dev/sp-cli",
           firstPromptAt: "2026-10-29T13:50:00.000Z",
           startedBy: "user",
+          startedByRepeatingTask: false,
+          wraps: false,
           pullRequests: [
             pullRequest({ repository: "davidvornholt/sp-cli", number: 7, linkedAt: "2026-10-29T14:10:00.000Z", mergedAt: "2026-10-29T15:00:00Z" }),
             pullRequest({ repository: "davidvornholt/sp-cli", number: 8, linkedAt: "2026-10-29T10:00:00.000Z" }),
           ],
         },
-        { id: "t-docs", title: "Write docs", project: "~/dev/sp-cli", firstPromptAt: null, startedBy: "thread", pullRequests: [] },
-        { id: "t-deploy", title: "Watch the deploy", project: "~/dev/nix-config", firstPromptAt: null, startedBy: "schedule", pullRequests: [] },
+        {
+          id: "t-docs",
+          title: "Write docs",
+          project: "~/dev/sp-cli",
+          firstPromptAt: null,
+          startedBy: "thread",
+          startedByRepeatingTask: false,
+          wraps: false,
+          pullRequests: [],
+        },
+        {
+          id: "t-deploy",
+          title: "Watch the deploy",
+          project: "~/dev/nix-config",
+          firstPromptAt: null,
+          startedBy: "schedule",
+          startedByRepeatingTask: false,
+          wraps: false,
+          pullRequests: [],
+        },
       ],
       runs: [
         // Began before the journal day, so the timeline clips it to the day's start.

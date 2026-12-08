@@ -385,6 +385,8 @@ const authorOf = (row: AuthorRow): T3Author | null => {
   return null;
 };
 
+const WRAP_PROMPT = /^\s*\/wrap(\s|$)/;
+
 const AUTHOR_COLUMNS = `json_extract(m.payload_json, '$.createdBy') as created_by, json_extract(m.payload_json, '$.creationSource') as source,
   json_extract(m.payload_json, '$.delegatedCompletion') is not null as delegated, json_extract(m.payload_json, '$.scheduledTaskId') is not null as scheduled`;
 
@@ -472,14 +474,24 @@ export const readLocalT3 = async (window: DayWindow, nowMs: number): Promise<Rea
       const projectRoots = new Map(projects.map((project) => [project.project_id, homeRelative(project.workspace_root, home)]));
       const firstPrompt = database.query(`select min(m.created_at) as at from orchestration_v2_projection_messages m where m.thread_id = ?1 and ${PROMPTS}`);
       const firstMessage = database.query(
-        `select m.role, ${AUTHOR_COLUMNS} from orchestration_v2_projection_messages m where m.thread_id = ?1 and m.role = 'user' order by m.created_at, m.rowid limit 1`,
+        `select m.role, ${AUTHOR_COLUMNS}, json_extract(m.payload_json, '$.scheduledTaskId') as task_id,
+           json_extract(m.payload_json, '$.text') as text
+         from orchestration_v2_projection_messages m where m.thread_id = ?1 and m.role = 'user' order by m.created_at, m.rowid limit 1`,
+      );
+      // A deleted task has no row, so its threads count as started once.
+      const repeatingTasks = new Set(
+        (
+          database.query(`select task_id from scheduled_tasks where json_extract(schedule_json, '$.type') in ('fixed_time', 'interval')`).all() as {
+            task_id: string;
+          }[]
+        ).map((row) => row.task_id),
       );
       const links = database.query(
         `select json_extract(payload_json, '$.pullRequests') as links from orchestration_v2_projection_threads where thread_id in (select value from json_each(?1))`,
       );
       dayThreads = ids.map((id) => {
         const row = byThread.get(id);
-        const first = firstMessage.get(id) as AuthorRow | null;
+        const first = firstMessage.get(id) as (AuthorRow & { task_id: string | null; text: string | null }) | null;
         const pullRequests = new Map<string, T3PullRequest>();
         for (const { links: raw } of links.all(JSON.stringify(members.get(id) ?? [id])) as { links: string | null }[]) {
           const parsed: unknown = raw === null ? [] : JSON.parse(raw);
@@ -496,6 +508,8 @@ export const readLocalT3 = async (window: DayWindow, nowMs: number): Promise<Rea
           project: projectRoots.get(row?.project_id ?? "") ?? "-",
           firstPromptAt: (firstPrompt.get(id) as { at: string | null } | null)?.at ?? null,
           startedBy: first === null ? null : authorOf(first),
+          startedByRepeatingTask: first?.task_id != null && repeatingTasks.has(first.task_id),
+          wraps: WRAP_PROMPT.test(first?.text ?? ""),
           pullRequests: [...pullRequests.values()].toSorted(
             (a, b) => compareText(a.linkedAt, b.linkedAt) || compareText(a.repository, b.repository) || a.number - b.number,
           ),
@@ -558,12 +572,16 @@ const parseDayThread = (item: unknown): T3DayThread => {
     throw new Error("a day thread has no id, project, or pull requests");
   }
   if (item.startedBy !== null && !isAuthor(item.startedBy)) throw new Error("a day thread has no author of its first message");
+  if (typeof item.startedByRepeatingTask !== "boolean") throw new Error("a day thread doesn't say whether a repeating task started it");
+  if (typeof item.wraps !== "boolean") throw new Error("a day thread doesn't say whether it wraps a day");
   return {
     id: item.id,
     title: stringOr(item.title, ""),
     project: item.project,
     firstPromptAt: stringOr(item.firstPromptAt, null),
     startedBy: item.startedBy,
+    startedByRepeatingTask: item.startedByRepeatingTask,
+    wraps: item.wraps,
     pullRequests: item.pullRequests.map(parsePullRequest),
   };
 };

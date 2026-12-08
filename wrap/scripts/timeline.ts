@@ -27,7 +27,10 @@ export const UNCATEGORISED = "Not categorised";
 
 export type Prompt = { readonly at: number; readonly fromPhone: boolean };
 
-/** A T3 Code thread the user prompted or an agent ran in, with its subagents folded in. */
+/**
+ * A T3 Code thread the user prompted or an agent ran in, with its subagents folded in.
+ * Two kinds of thread would take a row every day and say nothing about the day, so they count only where they do: a thread a repeating scheduled task started, such as a daily news digest, only on days the user prompted in it, and a thread that wraps a day never. The digest's run before the user's day starts would also stretch the timeline's axis. Their conversations stay, for the wrapping agent to mention.
+ */
 export type TimelineThread = {
   readonly id: string;
   readonly title: string;
@@ -147,28 +150,32 @@ const dayThreads = (window: DayWindow, sources: Sources, summary: Summary | null
   if (!sources.t3.ok) return { status: "missing", items: [] };
   const day = windowInterval(window);
   const { dayThreads: threads, runs, prompts } = sources.t3.value;
-  const items = threads.map((thread) => ({
-    id: thread.id,
-    title: thread.title,
-    project: thread.project,
-    category: threadArea(thread, summary?.categories ?? [], corrections),
-    runs: union(
-      clip(
-        runs.filter((run) => run.threadId === thread.id).map((run) => ({ start: Date.parse(run.start), end: Date.parse(run.end) })),
-        day,
+  const items = threads.flatMap((thread): TimelineThread[] => {
+    if (thread.wraps) return [];
+    const item = {
+      id: thread.id,
+      title: thread.title,
+      project: thread.project,
+      category: threadArea(thread, summary?.categories ?? [], corrections),
+      runs: union(
+        clip(
+          runs.filter((run) => run.threadId === thread.id).map((run) => ({ start: Date.parse(run.start), end: Date.parse(run.end) })),
+          day,
+        ),
       ),
-    ),
-    prompts: prompts
-      .filter((prompt) => prompt.threadId === thread.id)
-      .map((prompt) => ({ at: Date.parse(prompt.at), fromPhone: prompt.fromPhone }))
-      .filter((prompt) => inDay(prompt.at, day))
-      .toSorted((a, b) => a.at - b.at),
-    pullRequests: thread.pullRequests
-      .flatMap(({ repository, number, mergedAt }) => (mergedAt === null ? [] : [{ repository, number, mergedAt: Date.parse(mergedAt) }]))
-      .filter((pr) => inDay(pr.mergedAt, day))
-      .toSorted((a, b) => a.mergedAt - b.mergedAt || compareText(a.repository, b.repository) || a.number - b.number),
-  }));
-  return { status: "complete", items: items.filter((thread) => thread.runs.length > 0 || thread.prompts.length > 0) };
+      prompts: prompts
+        .filter((prompt) => prompt.threadId === thread.id)
+        .map((prompt) => ({ at: Date.parse(prompt.at), fromPhone: prompt.fromPhone }))
+        .filter((prompt) => inDay(prompt.at, day))
+        .toSorted((a, b) => a.at - b.at),
+      pullRequests: thread.pullRequests
+        .flatMap(({ repository, number, mergedAt }) => (mergedAt === null ? [] : [{ repository, number, mergedAt: Date.parse(mergedAt) }]))
+        .filter((pr) => inDay(pr.mergedAt, day))
+        .toSorted((a, b) => a.mergedAt - b.mergedAt || compareText(a.repository, b.repository) || a.number - b.number),
+    };
+    return item.prompts.length > 0 || (item.runs.length > 0 && !thread.startedByRepeatingTask) ? [item] : [];
+  });
+  return { status: "complete", items };
 };
 
 /** The mail sent within the journal day from the mailboxes that could be read, the earliest first. */
