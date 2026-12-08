@@ -19,6 +19,13 @@ const T3_TITLE = /^T3 Code( \(Beta\))?$/i;
 export const isT3Window = ({ app, title }: { readonly app: string | null; readonly title: string | null }): boolean =>
   T3_APP.test(app ?? "") || T3_TITLE.test(title ?? "");
 
+/** The title of the thread a T3 Code window's title, "<project> / <thread title>", names, whether or not it is one of the day's, or null for a window titled only "T3 Code". */
+export const namedThreadTitle = (window: { readonly title: string | null }): string | null => {
+  if (window.title === null || T3_TITLE.test(window.title)) return null;
+  const at = window.title.indexOf(" / ");
+  return at === -1 ? window.title : window.title.slice(at + " / ".length);
+};
+
 /** Shares in milliseconds rounded to whole minutes that add up to total, by largest remainder, as the summary rounds its categories. */
 export const apportion = (total: number, shares: readonly number[]): number[] => {
   const entries = shares.map((ms, index) => ({ index, whole: Math.floor(ms / 60_000), rest: ms / 60_000 - Math.floor(ms / 60_000) }));

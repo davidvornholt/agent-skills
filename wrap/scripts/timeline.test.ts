@@ -276,7 +276,7 @@ describe("buildTimeline", () => {
   });
 
   test("give a T3 Code window the thread it shows: the one its title names, or the new thread whose first prompt was sent as it ended", () => {
-    const threadOf = (built: Timeline) => built.windows.flatMap((piece) => (piece.thread === null ? [] : [[piece.start, piece.end, piece.thread]]));
+    const threadOf = (built: Timeline) => built.windows.flatMap((piece) => (piece.thread === null ? [] : [[piece.start, piece.end, piece.thread.id]]));
     expect(threadOf(buildTimeline(WINDOW, sources))).toEqual([]);
     if (!sources.t3.ok) throw new Error("The fixture reads T3 Code.");
     const t3 = sources.t3.value;
@@ -291,6 +291,30 @@ describe("buildTimeline", () => {
       windows: summary.windows.map((window) => (window.title === "T3 Code (Beta)" ? { ...window, title: "sp-cli / Tidy tests" } : window)),
     };
     expect(threadOf(buildTimeline(WINDOW, { ...sources, summary: { ok: true, value: named } }))).toEqual([[at("14:00"), at("17:00"), "t-tidy"]]);
+    // A window whose title names a thread that isn't one of the day's keeps the title it names, so a card can say what was open.
+    const older = {
+      ...summary,
+      windows: summary.windows.map((window) => (window.title === "T3 Code (Beta)" ? { ...window, title: "sp-cli / Plan the release" } : window)),
+    };
+    const shown = buildTimeline(WINDOW, { ...sources, summary: { ok: true, value: older } }).windows.flatMap((piece) =>
+      piece.thread === null ? [] : [piece.thread],
+    );
+    expect(shown).toEqual([{ id: null, title: "Plan the release" }]);
+  });
+
+  test("takes an app or a title of only white space for none, and a window with neither for no window", () => {
+    const blank = {
+      ...summary,
+      windows: summary.windows.map((window) => {
+        if (window.title === "Inbox - Mail") return { ...window, app: "   " };
+        return window.title === "Garden plan - Writer" ? { ...window, app: " ", title: " " } : window;
+      }),
+    };
+    const windows = buildTimeline(WINDOW, { ...sources, summary: { ok: true, value: blank } }).windows;
+    expect(windows.filter((window) => window.title === "Inbox - Mail").map((window) => window.app)).toEqual([null, null]);
+    const apps = windows.flatMap((window) => (window.app === null ? [] : [window.app]));
+    expect(apps).not.toContain("Writer");
+    expect(apps.every((app) => app.trim() !== "")).toBe(true);
   });
 
   test("names an app as people say it", () => {
