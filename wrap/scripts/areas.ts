@@ -101,10 +101,13 @@ export const threadArea = (
 ): string | null => corrections.threads.get(thread.id) ?? categories.find((category) => category.t3Projects.includes(thread.project))?.id ?? null;
 
 /**
- * The raw activity summary with its windows' time moved to the areas they showed, and its timeline and area totals worked out again. It stays as it is when nothing moves, so the summary's own numbers stand.
+ * The raw activity summary with its windows' time moved to the areas they showed, and its timeline and area totals worked out again. It stays as it is when nothing moves, so the summary's own numbers stand. A correction to an area the summary doesn't have, as a stored day's can name after the areas change, is left out, so its window keeps the area the rules give it rather than losing its time.
  */
-export const correctedSummary = (raw: unknown, day: string, threads: readonly (ShownThread & { readonly id: string })[], corrections: Corrections): unknown => {
+export const correctedSummary = (raw: unknown, day: string, threads: readonly (ShownThread & { readonly id: string })[], given: Corrections): unknown => {
   const summary: Summary = parseSummary(raw, day);
+  const areas = new Set(summary.categories.map((category) => category.id));
+  const known = (map: ReadonlyMap<string, string>) => new Map([...map].filter(([, area]) => areas.has(area)));
+  const corrections: Corrections = { windows: known(given.windows), threads: known(given.threads) };
   const assign = (window: WindowPiece): Assignment | null => {
     if (isT3Window(window)) {
       const thread = shownThread(window, threads);
