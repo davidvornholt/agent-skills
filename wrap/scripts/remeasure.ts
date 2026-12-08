@@ -2,9 +2,10 @@
 import { hostname } from "node:os";
 import type { Corrections } from "./areas.ts";
 import { readSources } from "./collect.ts";
-import { addDays, dayWindow } from "./day.ts";
+import { addDays, type DayWindow, dayWindow } from "./day.ts";
 import { buildCollected } from "./day-report.ts";
 import { type Coverage, type CoverageStatus, type DayMetrics, METRICS_VERSION } from "./metrics.ts";
+import type { Sources } from "./sources.ts";
 
 /**
  * How many journal days, the current one included, the activity log still holds the raw focus events of: nix-config's activity.nix deletes the hosts' exchanged logs after 35 days. A day without them reads with its screen time missing, so older days aren't read at all.
@@ -33,10 +34,13 @@ export type Remeasured = {
 
 const RANK: Record<CoverageStatus, number> = { missing: 0, partial: 1, complete: 2 };
 
-/** The sources that read worse now than before. A source missing from the new coverage counts as missing. */
+/**
+ * The sources that read worse now than before. A source no longer listed counts as missing, and a new one, such as a host added since, must be complete, because figures that need every host, such as the appointments' time off screen, are unknown while one misses the day.
+ */
 export const worseSources = (before: readonly Coverage[], after: readonly Coverage[]): string[] => {
+  const then = new Map(before.map((coverage) => [coverage.source, coverage.status]));
   const now = new Map(after.map((coverage) => [coverage.source, coverage.status]));
-  return before.filter((coverage) => RANK[now.get(coverage.source) ?? "missing"] < RANK[coverage.status]).map((coverage) => coverage.source);
+  return [...new Set([...then.keys(), ...now.keys()])].filter((source) => RANK[now.get(source) ?? "missing"] < RANK[then.get(source) ?? "complete"]);
 };
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -132,8 +136,15 @@ export const postludeJournal: Journal = {
   },
 };
 
-/** A day's metrics as collect and compose measure them, with the stored corrections in place of the agent's new ones. */
+/**
+ * A day's metrics as collect and compose measure them, with the stored corrections in place of the agent's new ones. T3 Code's threads decide the areas of its windows, and the coverage doesn't list T3 Code, so a day it can't be read for isn't measured.
+ */
+export const metricsOf = (window: DayWindow, sources: Sources, corrections: Corrections): DayMetrics => {
+  if (!sources.t3.ok) throw new Error(`T3 Code unavailable, and its threads decide the areas of its windows: ${sources.t3.error}`);
+  return buildCollected(window, sources, corrections).dayMetrics;
+};
+
 export const measureDay = async (day: string, corrections: Corrections): Promise<DayMetrics> => {
   const window = dayWindow(day);
-  return buildCollected(window, await readSources(window, hostname()), corrections).dayMetrics;
+  return metricsOf(window, await readSources(window, hostname()), corrections);
 };

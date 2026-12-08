@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Corrections } from "./areas.ts";
 import { buildCollected } from "./day-report.ts";
 import { METRICS_VERSION } from "./metrics.ts";
-import { type Journal, RAW_LOG_DAYS, remeasure, storedDayOf, worseSources } from "./remeasure.ts";
+import { type Journal, metricsOf, RAW_LOG_DAYS, remeasure, storedDayOf, worseSources } from "./remeasure.ts";
 import { sources, WINDOW } from "./testing/fixtures.ts";
 
 const metrics = buildCollected(WINDOW, sources).dayMetrics;
@@ -19,6 +19,11 @@ describe("worse sources", () => {
     expect(worseSources([{ source: "activity", status: "missing" }], complete)).toEqual([]);
     expect(worseSources([{ source: "github", status: "partial" }], [{ source: "github", status: "complete" }])).toEqual([]);
   });
+
+  test("include a new source that isn't complete, such as a host added since, which leaves figures that need every host unknown", () => {
+    expect(worseSources(complete, [...complete, { source: "activity:new", status: "missing" }])).toEqual(["activity:new"]);
+    expect(worseSources(complete, [...complete, { source: "activity:new", status: "complete" }])).toEqual([]);
+  });
 });
 
 describe("the stored day", () => {
@@ -34,6 +39,13 @@ describe("the stored day", () => {
     expect(() => storedDayOf({ dayMetrics: null, areaCorrections: null })).toThrow("Postlude holds no metrics for the day");
     expect(() => storedDayOf({ dayMetrics: { coverage: [] }, areaCorrections: { threads: { t1: 3 }, windows: {} } })).toThrow("areaCorrections.threads");
   });
+});
+
+test("a day T3 Code can't be read for isn't measured, because its threads decide the areas of its windows", () => {
+  expect(metricsOf(WINDOW, sources, { threads: new Map(), windows: new Map() })).toEqual(metrics);
+  expect(() => metricsOf(WINDOW, { ...sources, t3: { ok: false, error: "ssh exited with 255" } }, { threads: new Map(), windows: new Map() })).toThrow(
+    "T3 Code unavailable, and its threads decide the areas of its windows: ssh exited with 255",
+  );
 });
 
 describe("measuring stored days again", () => {
