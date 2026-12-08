@@ -102,7 +102,13 @@ describe("measuring stored days again", () => {
     const { journal, replaced } = journalOf([{ date: "2026-12-01", metricsVersion: 10 }], better);
     const result = await remeasure(journal, measure, TODAY);
     expect(replaced).toEqual([]);
-    expect(result.kept).toEqual([{ date: "2026-12-01", from: 10, reason: "pim:old@example.com read worse than when the day was stored" }]);
+    expect(result.kept).toEqual([
+      {
+        date: "2026-12-01",
+        from: 10,
+        reason: "measuring it again would leave figures unknown, because these sources weren't read in full: pim:old@example.com",
+      },
+    ]);
 
     const failing = journalOf([{ date: "2026-12-02", metricsVersion: 10 }]);
     const broken = await remeasure(

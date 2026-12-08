@@ -64,7 +64,7 @@ export const remeasure = async (
       const dayMetrics = await measure(date, stored.corrections);
       const worse = worseSources(stored.coverage, dayMetrics.coverage);
       if (worse.length > 0) {
-        kept.push({ date, from, reason: `${worse.join(", ")} read worse than when the day was stored` });
+        kept.push({ date, from, reason: `measuring it again would leave figures unknown, because these sources weren't read in full: ${worse.join(", ")}` });
         continue;
       }
       await journal.replace(date, dayMetrics);
