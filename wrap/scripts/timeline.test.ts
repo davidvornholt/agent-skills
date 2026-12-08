@@ -222,6 +222,10 @@ describe("buildTimeline", () => {
       t3: { ok: true as const, value: { ...t3, prompts: [] } },
     };
     expect(buildTimeline(WINDOW, quiet).userDay).toBeNull();
+    // A prompt in a thread the timeline leaves out, such as a wrap, still bounds the user's day.
+    const wraps = t3.dayThreads.map((thread) => ({ ...thread, wraps: thread.id === "t-parser" }));
+    const onlyWrap = { ...quiet, t3: { ok: true as const, value: { ...t3, dayThreads: wraps, prompts: [early] } } };
+    expect(buildTimeline(WINDOW, onlyWrap).userDay).toEqual({ start: Date.parse(early.at), end: Date.parse(early.at) });
   });
 
   test("leaves out a thread with neither a run nor a prompt within the day", () => {

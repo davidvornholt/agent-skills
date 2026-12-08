@@ -469,6 +469,24 @@ describe("timelineBlock", () => {
     ]);
   });
 
+  test("leaves a pull request whose run lies outside the user's day off the thread's later runs", () => {
+    const landed = { repository: "davidvornholt/postlude", number: 12, mergedAt: at("2026-10-29T10:00:00+01:00") };
+    const runs = [
+      { start: at("2026-10-29T07:00:00+01:00"), end: at("2026-10-29T08:00:00+01:00") },
+      { start: at("2026-10-29T14:00:00+01:00"), end: at("2026-10-29T15:00:00+01:00") },
+    ];
+    const userDay = { start: at("2026-10-29T09:00:00+01:00"), end: at("2026-10-29T17:00:00+01:00") };
+    const drawn = timelineBlock(
+      withTimeline(
+        { ...bare, userDay, threads: { status: "complete", items: [thread({ id: "a", title: "A", runs, pullRequests: [landed] })] } },
+        { ...quiet, landedPrs: collected.reportInputs.landedPrs },
+      ),
+      "Timeline",
+      written(),
+    );
+    expect(row(drawn, "A").marks).toEqual([{ kind: "run", start: "2026-10-29T14:00:00+01:00", end: "2026-10-29T15:00:00+01:00" }]);
+  });
+
   test("puts a pull request on its own thread's run, also when a line draws another thread's run between that run and the merge", () => {
     const landed = { repository: "davidvornholt/postlude", number: 12, mergedAt: at("2026-10-29T09:30:00+01:00") };
     const items = [

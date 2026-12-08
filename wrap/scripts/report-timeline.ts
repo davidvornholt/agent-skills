@@ -156,15 +156,24 @@ const namesOf = (names: readonly string[]): string => {
 type ThreadRow = { readonly name: string | undefined; readonly threads: readonly TimelineThread[] };
 
 /**
- * One group per area, in the summary's order of areas and with threads in no area last, so a thread sits under the area its screen time went to. Each of the agent's lines of work is a row, and each other thread one too, up to THREADS_PER_AREA per area, in the order they started; the rest share a last row.
+ * The threads as the timeline draws them: their runs and landed pull requests within the user's day, and only those with something left there.
+ * A pull request whose run (as runMarks places it) lies wholly outside the user's day stays only in the row of pull requests, so it never moves onto a later run.
  */
-/** The threads as the timeline draws them: their runs and landed pull requests within the user's day, and only those with something left there. */
 const drawnThreads = (timeline: Timeline): TimelineThread[] =>
   timeline.threads.items.flatMap((thread) => {
     const runs = withinUserDay(timeline, thread.runs);
-    const pullRequests = thread.pullRequests.filter((pr) => !outsideUserDay(timeline, pr.mergedAt));
+    const own = thread.runs.toSorted((a, b) => a.start - b.start);
+    const runDrawn = (mergedAt: number) => {
+      const run = own.findLast((candidate) => candidate.start <= mergedAt) ?? own[0];
+      return run === undefined || withinUserDay(timeline, [run]).length > 0;
+    };
+    const pullRequests = thread.pullRequests.filter((pr) => !outsideUserDay(timeline, pr.mergedAt) && runDrawn(pr.mergedAt));
     return runs.length > 0 || thread.prompts.length > 0 ? [{ ...thread, runs, pullRequests }] : [];
   });
+
+/**
+ * One group per area, in the summary's order of areas and with threads in no area last, so a thread sits under the area its screen time went to. Each of the agent's lines of work is a row, and each other thread one too, up to THREADS_PER_AREA per area, in the order they started; the rest share a last row.
+ */
 
 const lineGroups = (collected: Collected, written: Written): TimelineGroup[] => {
   const refs = new Map(collected.reportInputs.landedPrs.items.map((pr) => [`${pr.repository}#${pr.number}`, pullRequestRef(pr)]));

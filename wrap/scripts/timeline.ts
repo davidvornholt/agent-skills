@@ -1,6 +1,6 @@
 // The day's timeline and its parts. compose builds the report's timeline from it, and the agent writes a title and a few lines per part.
 //
-// A part starts as a stretch of the user's screen time: the timeline's pieces joined across gaps shorter than PART_GAP_MINUTES. A stretch with less than PART_MIN_MINUTES of screen time joins the stretch before it, or the one after it when it comes first, so a short check at night doesn't need lines of its own. Things that happened, such as a landed pull request, a prompt or an agent's run, belong to the part whose bound holds them: from the start of its stretch to the start of the next one, the first part from the start of the journal day, and the last part to its end. A part's printed time range covers its screen time and everything placed in it, so it can begin before its stretch and end after it.
+// A part starts as a stretch of the user's screen time: the timeline's pieces joined across gaps shorter than PART_GAP_MINUTES. A stretch with less than PART_MIN_MINUTES of screen time joins the stretch before it, or the one after it when it comes first, so a short check at night doesn't need lines of its own. Things that happened, such as a landed pull request, a prompt or an agent's run, belong to the part whose bound holds them: from the start of its stretch to the start of the next one, the first part from the start of the journal day, and the last part to its end. A part's printed time range covers its screen time and everything placed in it, so it can begin before its stretch and end after it, except what agents did outside the user's day (`Timeline.userDay`).
 
 import { areaWithin, type Corrections, isT3Window, NO_CORRECTIONS, threadArea } from "./areas.ts";
 import { compareText } from "./compare.ts";
@@ -79,7 +79,7 @@ export const withinUserDay = (timeline: Timeline, intervals: readonly Interval[]
 export type DayPart = {
   readonly start: string;
   readonly end: string;
-  /** start and end as clock times, such as "09:10–11:45": the first and last minute of the part's screen time, prompts, agent runs, and the tasks, threads, pull requests and appointments placed in it. */
+  /** start and end as clock times, such as "09:10–11:45". */
   readonly clock: string;
   readonly screenMinutes: number;
   /** Of screenMinutes, the time with T3 Code in front. */
@@ -212,11 +212,9 @@ export const buildTimeline = (window: DayWindow, sources: Sources, corrections: 
   const threads = dayThreads(window, sources, summary, corrections);
   const mail = sentMails(window, sources);
   const pieces = summary === null ? [] : clipped(summary.timeline, day);
-  const user = [
-    ...pieces,
-    ...threads.items.flatMap((thread) => thread.prompts.map((prompt) => ({ start: prompt.at, end: prompt.at }))),
-    ...mail.items.map((sent) => ({ start: sent.at, end: sent.at })),
-  ];
+  // Every prompt counts, also those in threads the timeline leaves out, such as a wrap.
+  const prompts = sources.t3.ok ? sources.t3.value.prompts.map((prompt) => Date.parse(prompt.at)).filter((at) => inDay(at, day)) : [];
+  const user = [...pieces, ...[...prompts, ...mail.items.map((sent) => sent.at)].map((at) => ({ start: at, end: at }))];
   const userDay = user.length === 0 ? null : { start: Math.min(...user.map((entry) => entry.start)), end: Math.max(...user.map((entry) => entry.end)) };
   if (summary === null) return { status: "missing", pieces, paused: [], categoryLabels: {}, windows: [], threads, sentMail: mail, userDay };
   return {
