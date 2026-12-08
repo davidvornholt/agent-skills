@@ -402,11 +402,19 @@ export const modelDisplayName = (id: string): string => {
   return id;
 };
 
-/** The stdin of `postlude agent-area check <day>` and `postlude agent-area put <day>`. Postlude keeps the corrections, so `wrap.ts remeasure` can measure the day again with them. */
+/** The longest window title Postlude keeps in a day's corrections. */
+const STORED_TITLE_MAX_LENGTH = 1000;
+
+/**
+ * The stdin of `postlude agent-area check <day>` and `postlude agent-area put <day>`. Postlude keeps the corrections, so `wrap.ts remeasure` can measure the day again with them; a window whose title is too long for it is left out of them, and measured again keeps the area the rules give it.
+ */
 export const agentAreaPayload = (collected: Collected, reportDocument: ReportDocument, corrections: Corrections, model: string) => ({
   dayMetrics: collected.dayMetrics,
   metricsVersion: collected.dayMetrics.metricsVersion,
   reportDocument,
   reportModel: modelDisplayName(model),
-  areaCorrections: { threads: Object.fromEntries(corrections.threads), windows: Object.fromEntries(corrections.windows) },
+  areaCorrections: {
+    threads: Object.fromEntries(corrections.threads),
+    windows: Object.fromEntries([...corrections.windows].filter(([title]) => title.length <= STORED_TITLE_MAX_LENGTH)),
+  },
 });

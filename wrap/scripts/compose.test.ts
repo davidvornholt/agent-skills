@@ -346,4 +346,17 @@ test("the payload is what postlude agent-area check and put take, with the tasks
     reportDocument: composed.reportDocument,
     areaCorrections: { threads: { "t-night": "admin" }, windows: { "Garden plan - Writer": "admin" } },
   });
+  const long = agentAreaPayload(
+    collected,
+    composed.reportDocument,
+    {
+      threads: new Map(),
+      windows: new Map([
+        ["x".repeat(1000), "admin"],
+        ["y".repeat(1001), "admin"],
+      ]),
+    },
+    "gpt-5",
+  );
+  expect(Object.keys(long.areaCorrections.windows)).toEqual(["x".repeat(1000)]);
 });
