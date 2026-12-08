@@ -196,8 +196,24 @@ describe("timelineBlock", () => {
     expect(titleBesideApp("Pull requests · example/repo — Helium", "Helium")).toBe("Pull requests · example/repo");
     // An end that names something else, and a title that is only the app's name, stay whole.
     expect(titleBesideApp("Garden plan - Draft", "Writer")).toBe("Garden plan - Draft");
+    expect(titleBesideApp("Invoice - Email settings", "Mail")).toBe("Invoice - Email settings");
     expect(titleBesideApp("Mozilla Thunderbird", "Thunderbird")).toBe("Mozilla Thunderbird");
     expect(titleBesideApp("Inbox - Mail", null)).toBe("Inbox - Mail");
+  });
+
+  test(`names all of a list of exactly ${IN_FRONT_PER_LIST}, which Postlude takes whole`, () => {
+    const nine = at("2026-10-29T09:00:00+01:00");
+    const windows: ScreenWindow[] = Array.from({ length: IN_FRONT_PER_LIST }, (_, index) => ({
+      start: nine + index * 60_000,
+      end: nine + (index + 1) * 60_000,
+      app: "Browser",
+      title: `Page ${index + 1}`,
+      thread: null,
+    }));
+    const pieces = [{ start: nine, end: nine + IN_FRONT_PER_LIST * 60_000, category: "code", project: null }];
+    const drawn = timelineBlock(withTimeline({ ...bare, pieces, windows }, quiet), "Timeline", written());
+    const [mark] = row(drawn, "Screen time").marks;
+    expect(mark?.kind === "screen" ? mark.inFront?.map((entry) => entry.kind) : undefined).toEqual(Array(IN_FRONT_PER_LIST).fill("window"));
   });
 
   test(`joins an area's screen time across switches shorter than ${SWITCH_GRACE_MINUTES} minutes, and counts only its own time`, () => {

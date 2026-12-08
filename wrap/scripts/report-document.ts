@@ -21,7 +21,7 @@ export type TileValue = { readonly minutes: number } | { readonly count: number 
 
 export type PullRequestRef = { readonly repository: string; readonly number: number; readonly title: string };
 
-/** The most entries Postlude takes in a list of what was in front (`inFrontPerList` in day-report-timeline.ts): five and the rest as one. */
+/** The most entries Postlude takes in a list of what was in front (`inFrontPerList` in day-report-timeline.ts). */
 export const IN_FRONT_PER_LIST = 6;
 
 /**

@@ -302,6 +302,21 @@ describe("buildTimeline", () => {
     expect(shown).toEqual([{ id: null, title: "Plan the release" }]);
   });
 
+  test("takes an app or a title of only white space for none, and a window with neither for no window", () => {
+    const blank = {
+      ...summary,
+      windows: summary.windows.map((window) => {
+        if (window.title === "Inbox - Mail") return { ...window, app: "   " };
+        return window.title === "Garden plan - Writer" ? { ...window, app: " ", title: " " } : window;
+      }),
+    };
+    const windows = buildTimeline(WINDOW, { ...sources, summary: { ok: true, value: blank } }).windows;
+    expect(windows.filter((window) => window.title === "Inbox - Mail").map((window) => window.app)).toEqual([null, null]);
+    const apps = windows.flatMap((window) => (window.app === null ? [] : [window.app]));
+    expect(apps).not.toContain("Writer");
+    expect(apps.every((app) => app.trim() !== "")).toBe(true);
+  });
+
   test("names an app as people say it", () => {
     expect(
       ["com.t3tools.T3Code", "t3code", "org.example.Mail", "WINWORD.EXE", "accounts.exe", "firefox", "org.gnome.TextEditor", "google-chrome"].map(appName),

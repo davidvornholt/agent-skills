@@ -50,7 +50,6 @@ export type ShownThreadRef = { readonly id: string | null; readonly title: strin
 /** A stretch in which a window was in front: its app, by the name people say, or null where the summary couldn't name it, its title where it is one of the user's own windows, not T3 Code's, and for a T3 Code window, whose app is always T3_APP_NAME, the thread it shows, or null where its title names none. */
 export type ScreenWindow = Interval & { readonly app: string | null; readonly title: string | null; readonly thread: ShownThreadRef | null };
 
-/** T3 Code by the name people say. */
 export const T3_APP_NAME = "T3 Code";
 
 /** A sent mail. The report's timeline shows its subject on hover. */
@@ -158,20 +157,25 @@ const ownWindow = (piece: WindowPiece): boolean =>
 export const ownTitles = (window: DayWindow, sources: Sources): Set<string> =>
   new Set(dayWindows(window, sources).flatMap((piece) => (piece.title !== null && ownWindow(piece) ? [piece.title] : [])));
 
+/** Text that names something, or null for none or only white space, which the report can't show. */
+const named = (text: string | null): string | null => (text === null || text.trim() === "" ? null : text);
+
 const shownThreadRef = (piece: WindowPiece, threads: readonly T3DayThread[]): ShownThreadRef | null => {
   const shown = shownThread(piece, threads);
   if (shown !== undefined) return { id: shown.id, title: shown.title };
-  const named = namedThreadTitle(piece);
-  return named === null ? null : { id: null, title: named };
+  const title = named(namedThreadTitle(piece));
+  return title === null ? null : { id: null, title };
 };
 
 const screenWindows = (windows: readonly WindowPiece[], sources: Sources): ScreenWindow[] => {
   const threads = sources.t3.ok ? sources.t3.value.dayThreads : [];
   return windows.flatMap((piece): ScreenWindow[] => {
-    if ((piece.app === null && piece.title === null) || piece.app === REDACTED || piece.title === REDACTED) return [];
+    const app = named(piece.app);
+    const title = named(piece.title);
+    if ((app === null && title === null) || app === REDACTED || title === REDACTED) return [];
     const interval = { start: piece.start, end: piece.end };
     if (isT3Window(piece)) return [{ ...interval, app: T3_APP_NAME, title: null, thread: shownThreadRef(piece, threads) }];
-    return [{ ...interval, app: piece.app === null ? null : appName(piece.app), title: piece.title, thread: null }];
+    return [{ ...interval, app: app === null ? null : appName(app), title, thread: null }];
   });
 };
 

@@ -11,7 +11,7 @@ import { projectLabel, type ScreenWindow, T3_APP_NAME, type Timeline, threadTitl
 
 /** A stretch passes over a switch away shorter than this. */
 export const SWITCH_GRACE_MINUTES = 2;
-/** The projects and prompted threads a stretch's card names, those with the most time first, and the least time a project needs in the stretch to be named. */
+/** How many projects, those with the most time first, and prompted threads a stretch's card names, and the least time a project needs in the stretch to be named. */
 export const PROJECTS_PER_MARK = 5;
 export const THREADS_PER_MARK = 5;
 export const NAMED_MIN_MINUTES = 1;
@@ -91,10 +91,12 @@ export const segmentsOf = (pieces: readonly Interval[], windows: readonly Screen
 /** A separator and the last part of a window's title after it, such as " - Mozilla Thunderbird". */
 const TITLE_END = /\s+[-–—|·]\s+([^-–—|·]+)$/u;
 
-/** A window's title without the end that names its app, such as "Inbox" for "Inbox - Mail" in Mail, because a card names the app beside the title; null where nothing else is left. */
+/** A window's title without the end that names its app, such as "Inbox" for "Inbox - Mail" in Mail and "Drafts" for "Drafts - Mozilla Thunderbird" in Thunderbird, because a card names the app beside the title; null where nothing else is left. */
 export const titleBesideApp = (title: string, app: string | null): string | null => {
   const end = TITLE_END.exec(title);
-  if (app === null || end === null || !(end[1] ?? "").toLowerCase().includes(app.toLowerCase())) return title;
+  const ending = end?.[1]?.trim().toLowerCase() ?? "";
+  const own = app?.toLowerCase();
+  if (end === null || own === undefined || (ending !== own && !ending.endsWith(` ${own}`))) return title;
   const rest = title.slice(0, end.index).trim();
   return rest === "" ? null : rest;
 };
@@ -104,7 +106,7 @@ const frontOf = (segment: Segment, names: ReadonlyMap<string, string>): { readon
   const { app, title, thread } = segment;
   if (app === T3_APP_NAME) {
     if (thread === null) return { key: "thread", front: { kind: "thread" } };
-    const name = (thread.id === null ? undefined : names.get(thread.id)) ?? (thread.title || "Untitled thread");
+    const name = (thread.id === null ? undefined : names.get(thread.id)) ?? (thread.title.trim() === "" ? "Untitled thread" : thread.title);
     return { key: `thread:${thread.id ?? ""}:${name}`, front: { kind: "thread", name: label(name) } };
   }
   if (app === null && title === null) return { key: "unrecorded", front: { kind: "unrecorded" } };
@@ -128,7 +130,7 @@ const nameOfFront = (front: Front): string => {
 };
 
 /**
- * What was in front in segments, in whole seconds, the longest first: every window, thread and stretch without a window, however short, so even a minute made of a few glances says what it was. Of a list longer than Postlude takes, the longest are named and the rest given as one. A window whose time rounds to no second is left out, and so is a list of nothing but time no window was recorded for, which says no more than the card's minutes, such as on a day whose windows couldn't be read.
+ * What was in front in segments, in whole seconds, the longest first: every window, thread and stretch without a window, however short, so even a minute made of a few glances says what it was. Of a list longer than Postlude takes, the longest five are named and the rest given as one. A window whose time rounds to no second is left out, and so is a list of nothing but time no window was recorded for, which says no more than the card's minutes, such as on a day whose windows couldn't be read.
  */
 export const inFrontOf = (segments: readonly Segment[], names: ReadonlyMap<string, string>): InFront[] => {
   const byKey = new Map<string, { readonly front: Front; readonly segments: Segment[] }>();
