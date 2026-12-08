@@ -14,6 +14,10 @@ const USAGE = `Usage:
   wrap.ts remeasure                               Measure again the days of the last ${RAW_LOG_DAYS} that Postlude holds metrics of an older version for, with their stored corrections, store the new metrics where no source reads worse than before, and print what it measured and kept as JSON.
   wrap.ts t3 <YYYY-MM-DD>                         Print this machine's T3 Code threads, and the day's threads with their runs, prompts, messages and pull requests, as JSON (collect runs it on the z890 over SSH).`;
 
+/** Remeasuring a day would change the area headings of its stored report until Postlude keeps the minutes the report was written with (#101), so it waits for that fix. */
+const REMEASURE_PAUSED: string | undefined =
+  "Remeasure is paused until Postlude keeps the area minutes each stored report was written with (davidvornholt/agent-skills#101). Nothing was measured or changed.";
+
 class UsageError extends Error {}
 
 const parseCollected = (raw: unknown): Collected => {
@@ -49,6 +53,7 @@ const main = async (args: readonly string[]): Promise<string> => {
   }
   if (command === "remeasure") {
     if (rest.length > 0) throw new UsageError("remeasure takes no arguments.");
+    if (REMEASURE_PAUSED) return JSON.stringify({ paused: REMEASURE_PAUSED });
     return JSON.stringify(await remeasure(postludeJournal, measureDay, journalDayAt(Date.now())), null, 2);
   }
   if (command === "t3") {
