@@ -656,6 +656,41 @@ describe("timelineBlock", () => {
     expect(row(drawn, OTHER_ROW).note).toBe("Thread F; Garden");
   });
 
+  test("gives the last row of threads in no area the screen time of the threads it holds", () => {
+    const nine = at("2026-10-29T09:00:00+01:00");
+    const items = Array.from({ length: THREADS_PER_AREA + 1 }, (_, index) =>
+      thread({
+        id: `t-${index}`,
+        title: `Thread ${String.fromCharCode(65 + index)}`,
+        category: null,
+        // The last thread has the fewest prompts, so it goes to the last row.
+        prompts: Array.from({ length: THREADS_PER_AREA + 1 - index }, (_, prompt) => ({ at: nine + prompt * 60_000, fromPhone: false })),
+      }),
+    );
+    const hundred = { start: nine, end: nine + 100 * 60_000 };
+    const drawn = timelineBlock(
+      withTimeline(
+        {
+          ...bare,
+          pieces: [{ ...hundred, category: null, project: null }],
+          windows: [{ ...hundred, app: "T3 Code", title: null, thread: `t-${THREADS_PER_AREA}` }],
+          threads: { status: "complete", items },
+        },
+        quiet,
+      ),
+      "Timeline",
+      written(),
+    );
+    expect(row(drawn, "One other thread")).toMatchObject({
+      note: `Thread ${String.fromCharCode(65 + THREADS_PER_AREA)}`,
+      total: { minutes: 100 },
+      marks: [
+        { kind: "screen", start: "2026-10-29T09:00:00+01:00", end: "2026-10-29T10:40:00+01:00", minutes: 100, apps: [{ name: "T3 Code", minutes: 100 }] },
+        { kind: "prompt", at: "2026-10-29T09:00:00+01:00" },
+      ],
+    });
+  });
+
   test("names as many of the other threads as fit in a note, and counts the rest", () => {
     const items = Array.from({ length: THREADS_PER_AREA + 20 }, (_, index) =>
       thread({

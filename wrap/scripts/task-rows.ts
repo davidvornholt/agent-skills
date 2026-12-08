@@ -169,11 +169,12 @@ export const areaGroups = (
     const own = ranked.slice(0, THREADS_PER_AREA);
     const rest = ranked.slice(THREADS_PER_AREA);
     const inArea = tasks.flatMap((task, index) => (task.area === category ? [index] : []));
-    // The key of the row a segment goes to: a task's index, a thread's id, or "rest" for the area's last row.
+    // The key of the row a segment goes to: a task's index, a thread's id, "threads" for a thread of the last row, or "rest" for the area's other time.
     const keyOf = (segment: Attributed): number | string => {
       const task = segment.thread === null ? (segment.title === null ? undefined : taskOfWindow.get(segment.title)) : taskOfThread.get(segment.thread);
       if (task !== undefined) return inArea.includes(task) ? task : "rest";
-      return own.some((thread) => thread.id === segment.thread) ? (segment.thread as string) : "rest";
+      if (own.some((thread) => thread.id === segment.thread)) return segment.thread as string;
+      return rest.some((thread) => thread.id === segment.thread) ? "threads" : "rest";
     };
     const segments = Map.groupBy(segmentsIn(timeline, category), keyOf);
     const taken = (key: number | string) => segments.get(key) ?? [];
@@ -200,7 +201,7 @@ export const areaGroups = (
       .filter((entry) => entry.threads.length > 0 || entry.segments.length > 0)
       .toSorted((a, b) => startOf(a) - startOf(b) || compareText(a.label, b.label));
     // Time in no area that no thread's row takes has no row, because no heading gives it a total.
-    const others = category === null ? [] : taken("rest");
+    const others = [...taken("threads"), ...(category === null ? [] : taken("rest"))];
     if (rest.length > 0 || others.length > 0) {
       const named = category === null ? (rest.length === 1 ? "One other thread" : `${rest.length} other threads`) : OTHER_ROW;
       entries.push({ label: named, ...(rest.length === 0 ? {} : { note: namesOf(rest.map(nameOf)) }), threads: rest, segments: others });
