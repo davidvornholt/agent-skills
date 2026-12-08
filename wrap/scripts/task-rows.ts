@@ -1,6 +1,6 @@
 // The timeline's rows of tasks: one group per area, and a row in it for each task of the day. A task is what the wrapping agent named from the day's threads and windows, such as "French exam" from a thread about the exam and the windows the user studied in. Each row draws the user's own screen time on the task and, apart from it, what agents did for it: their runs and the user's prompts.
 //
-// The user's screen time goes to a row window by window: a T3 Code window whose title names a thread (areas.ts) to the row of that thread, and any other window to the task the agent gave its exact title. Time in an area that no row takes, such as a window in no task or T3 Code with no thread open, goes to the area's last row, "Other", so an area's rows add up to the area's time. Time in no area has no such row, because no heading gives it a total.
+// The user's screen time goes to a row window by window: a T3 Code window that shows a thread (areas.ts) to the row of that thread, and any other window to the task the agent gave its exact title. Time in an area that no row takes, such as a window in no task or T3 Code with no thread open, goes to the area's last row, "Other", so an area's rows add up to the area's time. Time in no area has no such row, because no heading gives it a total.
 
 import { apportion } from "./areas.ts";
 import { compareText } from "./compare.ts";
@@ -114,7 +114,7 @@ const drawnThreads = (timeline: Timeline): TimelineThread[] =>
     return runs.length > 0 || thread.prompts.length > 0 ? [{ ...thread, runs, pullRequests }] : [];
   });
 
-/** What a stretch of screen time with one window in front belongs to: the window's thread, as a T3 Code window's title names it, or its exact title. */
+/** What a stretch of screen time with one window in front belongs to: the thread a T3 Code window shows, or the window's exact title. */
 type Attributed = Segment & { readonly thread: string | null };
 
 /** The area's screen time window by window, and the time no known window was in front of as segments without one. */

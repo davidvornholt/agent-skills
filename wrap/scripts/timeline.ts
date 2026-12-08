@@ -2,7 +2,7 @@
 //
 // A part starts as a stretch of the user's screen time: the timeline's pieces joined across gaps shorter than PART_GAP_MINUTES. A stretch with less than PART_MIN_MINUTES of screen time joins the stretch before it, or the one after it when it comes first, so a short check at night doesn't need lines of its own. Things that happened, such as a landed pull request, a prompt or an agent's run, belong to the part whose bound holds them: from the start of its stretch to the start of the next one, the first part from the start of the journal day, and the last part to its end. A part's printed time range covers its screen time and everything placed in it, so it can begin before its stretch and end after it, except what agents did outside the user's day (`Timeline.userDay`).
 
-import { areaWithin, type Corrections, isT3Window, NO_CORRECTIONS, threadArea, threadIn } from "./areas.ts";
+import { areaWithin, type Corrections, isT3Window, NO_CORRECTIONS, shownThread, threadArea } from "./areas.ts";
 import { compareText } from "./compare.ts";
 import { type DayWindow, toBerlinClock, toBerlinIso } from "./day.ts";
 import { clip, type Interval, joinGaps, subtract, totalMinutes, totalMs, union } from "./intervals.ts";
@@ -44,7 +44,7 @@ export type TimelineThread = {
   readonly pullRequests: readonly { readonly repository: string; readonly number: number; readonly mergedAt: number }[];
 };
 
-/** A stretch in which a window was in front: its app, by the name people say, its title where it is one of the user's own windows, not T3 Code's, and the id of the day's thread a T3 Code window's title names. */
+/** A stretch in which a window was in front: its app, by the name people say, its title where it is one of the user's own windows, not T3 Code's, and the id of the day's thread a T3 Code window shows (areas.ts). */
 export type ScreenWindow = Interval & { readonly app: string; readonly title: string | null; readonly thread: string | null };
 
 /** A sent mail. The report's timeline shows its subject on hover. */
@@ -163,7 +163,7 @@ const screenWindows = (windows: readonly WindowPiece[], sources: Sources): Scree
             end: piece.end,
             app: appName(piece.app),
             title: ownWindow(piece) ? piece.title : null,
-            thread: isT3Window(piece) ? (threadIn(piece.title, threads)?.id ?? null) : null,
+            thread: shownThread(piece, threads)?.id ?? null,
           },
         ],
   );

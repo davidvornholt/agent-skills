@@ -275,6 +275,24 @@ describe("buildTimeline", () => {
     ]);
   });
 
+  test("give a T3 Code window the thread it shows: the one its title names, or the new thread whose first prompt was sent as it ended", () => {
+    const threadOf = (built: Timeline) => built.windows.flatMap((piece) => (piece.thread === null ? [] : [[piece.start, piece.end, piece.thread]]));
+    expect(threadOf(buildTimeline(WINDOW, sources))).toEqual([]);
+    if (!sources.t3.ok) throw new Error("The fixture reads T3 Code.");
+    const t3 = sources.t3.value;
+    // The afternoon's window, titled "T3 Code (Beta)", ended as Tidy tests' first prompt was sent.
+    const sent = {
+      ...t3,
+      dayThreads: t3.dayThreads.map((thread) => (thread.id === "t-tidy" ? { ...thread, firstPromptAt: "2026-10-29T16:00:00.150Z" } : thread)),
+    };
+    expect(threadOf(buildTimeline(WINDOW, { ...sources, t3: { ok: true, value: sent } }))).toEqual([[at("14:00"), at("17:00"), "t-tidy"]]);
+    const named = {
+      ...summary,
+      windows: summary.windows.map((window) => (window.title === "T3 Code (Beta)" ? { ...window, title: "sp-cli / Tidy tests" } : window)),
+    };
+    expect(threadOf(buildTimeline(WINDOW, { ...sources, summary: { ok: true, value: named } }))).toEqual([[at("14:00"), at("17:00"), "t-tidy"]]);
+  });
+
   test("names an app as people say it", () => {
     expect(
       ["com.t3tools.T3Code", "t3code", "org.example.Mail", "WINWORD.EXE", "accounts.exe", "firefox", "org.gnome.TextEditor", "google-chrome"].map(appName),
