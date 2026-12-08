@@ -216,6 +216,16 @@ describe("timelineBlock", () => {
     expect(mark?.kind === "screen" ? mark.inFront?.map((entry) => entry.kind) : undefined).toEqual(Array(IN_FRONT_PER_LIST).fill("window"));
   });
 
+  test("calls a thread whose title is only white space an untitled thread, in its row, its prompts and what was in front", () => {
+    const nine = at("2026-10-29T09:00:00+01:00");
+    const items = [thread({ id: "a", title: "   ", prompts: [{ at: nine + 60_000, fromPhone: false }] })];
+    const windows: ScreenWindow[] = [{ start: nine, end: nine + 600_000, app: "T3 Code", title: null, thread: { id: "a", title: "   " } }];
+    const pieces = [{ start: nine, end: nine + 600_000, category: "code", project: "~/dev/postlude" }];
+    const drawn = timelineBlock(withTimeline({ ...bare, pieces, windows, threads: { status: "complete", items } }, quiet), "Timeline", written());
+    expect(row(drawn, "Untitled thread").marks[0]).toMatchObject({ inFront: [{ kind: "thread", name: "Untitled thread", seconds: 600 }] });
+    expect(row(drawn, "Screen time").marks[0]).toMatchObject({ threads: ["Untitled thread"] });
+  });
+
   test(`joins an area's screen time across switches shorter than ${SWITCH_GRACE_MINUTES} minutes, and counts only its own time`, () => {
     const nine = at("2026-10-29T09:00:00+01:00");
     // Forty pieces of half a minute, one minute apart, every second gap filled with half a minute of mail.

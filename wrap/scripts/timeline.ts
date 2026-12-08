@@ -108,8 +108,8 @@ export type DayPart = {
   readonly windows: readonly { readonly app: string | null; readonly title: string | null; readonly area: string | null; readonly minutes: number }[];
 };
 
-/** A thread's T3 title, or a stand-in for a thread without one. */
-export const threadTitle = (thread: TimelineThread): string => thread.title || "Untitled thread";
+/** A thread's T3 title, or a stand-in for a thread without one or with only white space, which the report can't show. */
+export const threadTitle = (thread: { readonly title: string }): string => (thread.title.trim() === "" ? "Untitled thread" : thread.title);
 
 /** A T3 project's name in the report: the last folder of its path. */
 export const projectLabel = (project: string): string => project.split("/").filter(Boolean).at(-1) ?? project;

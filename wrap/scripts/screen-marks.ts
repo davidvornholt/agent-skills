@@ -106,7 +106,7 @@ const frontOf = (segment: Segment, names: ReadonlyMap<string, string>): { readon
   const { app, title, thread } = segment;
   if (app === T3_APP_NAME) {
     if (thread === null) return { key: "thread", front: { kind: "thread" } };
-    const name = (thread.id === null ? undefined : names.get(thread.id)) ?? (thread.title.trim() === "" ? "Untitled thread" : thread.title);
+    const name = (thread.id === null ? undefined : names.get(thread.id)) ?? threadTitle(thread);
     return { key: `thread:${thread.id ?? ""}:${name}`, front: { kind: "thread", name: label(name) } };
   }
   if (app === null && title === null) return { key: "unrecorded", front: { kind: "unrecorded" } };
