@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { WindowPiece } from "./metrics.ts";
+import type { T3DayThread } from "./sources.ts";
 import { sources, summary, WINDOW } from "./testing/fixtures.ts";
 import {
   appName,
@@ -210,6 +211,20 @@ describe("buildTimeline", () => {
     if (t3 === null) throw new Error("The fixture has T3 Code data.");
     const runs = t3.runs.filter((run) => run.threadId !== "t-docs");
     expect(buildTimeline(WINDOW, { ...sources, t3: { ok: true, value: { ...t3, runs } } }).threads.items.map((thread) => thread.id)).not.toContain("t-docs");
+  });
+
+  test("leaves out a thread a repeating scheduled task started unless the user prompted in it, and a thread that wraps a day", () => {
+    if (!sources.t3.ok) throw new Error("The fixture has T3 Code data.");
+    const t3 = sources.t3.value;
+    const ids = (change: (id: string) => Partial<T3DayThread>) => {
+      const dayThreads = t3.dayThreads.map((thread) => ({ ...thread, ...change(thread.id) }));
+      return buildTimeline(WINDOW, { ...sources, t3: { ok: true, value: { ...t3, dayThreads } } }).threads.items.map((thread) => thread.id);
+    };
+    // t-deploy only ran, while the user prompted in t-parser.
+    const repeating = ids((id) => ({ startedByRepeatingTask: id === "t-deploy" || id === "t-parser" }));
+    expect(repeating).not.toContain("t-deploy");
+    expect(repeating).toContain("t-parser");
+    expect(ids((id) => ({ wraps: id === "t-parser" }))).not.toContain("t-parser");
   });
 
   test("keeps the send time, mailbox and subject of the mail from the mailboxes it could read, within the day, and is partial when one failed or hit its limit", () => {

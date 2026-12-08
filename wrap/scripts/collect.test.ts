@@ -223,6 +223,8 @@ const fixtures = {
           project: "~/dev/postlude",
           firstPromptAt: "2026-10-29T08:20:00.000Z",
           startedBy: "phone",
+          startedByRepeatingTask: false,
+          wraps: false,
           pullRequests: [
             {
               repository: "davidvornholt/postlude",
@@ -266,7 +268,7 @@ const spDownFixtures = {
   },
 };
 
-/** T3 Code's state database on the z890, with a day thread, its subagent, and every kind of message T3 stores. */
+/** T3 Code's state database on the z890, with a day thread, its subagent, every kind of message T3 stores, a daily task's thread and a wrap. */
 const writeT3State = () => {
   mkdirSync(join(directory, ".t3/userdata"), { recursive: true });
   const database = new Database(join(directory, ".t3/userdata/statev2.sqlite"));
@@ -274,13 +276,21 @@ const writeT3State = () => {
   database.run("create table orchestration_v2_projection_threads (thread_id text, title text, project_id text, payload_json text)");
   database.run("create table orchestration_v2_projection_runs (thread_id text, status text, payload_json text)");
   database.run("create table orchestration_v2_projection_messages (message_id text, thread_id text, role text, created_at text, payload_json text)");
+  database.run("create table scheduled_tasks (task_id text, schedule_json text)");
+  database.run(
+    `insert into scheduled_tasks values ('s1', '{"type":"once","runAt":"2026-10-29T08:08:00.000Z"}'), ('s-daily', '{"type":"fixed_time","timeOfDay":"06:00"}')`,
+  );
   database.run("insert into projection_projects values ('p-garden', 'Garden', ?1, null)", [join(directory, "dev/garden")]);
   const thread = database.prepare("insert into orchestration_v2_projection_threads values (?1, ?2, 'p-garden', ?3)");
   thread.run("t-garden", "Plan the garden", JSON.stringify({ lineage: { parentThreadId: null, relationshipToParent: null } }));
   thread.run("t-helper", "Measure the beds", JSON.stringify({ lineage: { parentThreadId: "t-garden", relationshipToParent: "subagent" } }));
+  thread.run("t-news", "Garden news", JSON.stringify({ lineage: { parentThreadId: null, relationshipToParent: null } }));
+  thread.run("t-wrap", "Wrap up today", JSON.stringify({ lineage: { parentThreadId: null, relationshipToParent: null } }));
   const run = database.prepare("insert into orchestration_v2_projection_runs values (?1, 'completed', ?2)");
   run.run("t-garden", JSON.stringify({ startedAt: "2026-10-29T08:00:30.000Z", completedAt: "2026-10-29T08:10:00.000Z" }));
   run.run("t-helper", JSON.stringify({ startedAt: "2026-10-29T08:02:00.000Z", completedAt: "2026-10-29T08:04:00.000Z" }));
+  run.run("t-news", JSON.stringify({ startedAt: "2026-10-29T05:00:00.000Z", completedAt: "2026-10-29T05:05:00.000Z" }));
+  run.run("t-wrap", JSON.stringify({ startedAt: "2026-10-29T08:20:00.000Z", completedAt: "2026-10-29T08:25:00.000Z" }));
   const message = database.prepare("insert into orchestration_v2_projection_messages values (?1, ?2, ?3, ?4, ?5)");
   const add = (threadId: string, role: string, at: string, payload: object) => message.run(`m-${at}`, threadId, role, at, JSON.stringify(payload));
   add("t-garden", "assistant", "2026-10-29T02:00:00.000Z", { text: "Before the day." });
@@ -304,6 +314,8 @@ const writeT3State = () => {
   add("t-garden", "user", "2026-10-29T08:08:00.000Z", { createdBy: "agent", creationSource: "mcp", scheduledTaskId: "s1", text: "Water the beds." });
   add("t-garden", "user", "2026-10-29T08:09:00.000Z", { createdBy: "agent", creationSource: "mcp", senderThreadId: "t-other", text: "The seeds arrived." });
   add("t-garden", "user", "2026-10-29T08:10:00.000Z", { createdBy: "user", creationSource: "mobile", text: "Add tomatoes." });
+  add("t-news", "user", "2026-10-29T05:00:00.000Z", { createdBy: "agent", creationSource: "mcp", scheduledTaskId: "s-daily", text: "Write the garden news." });
+  add("t-wrap", "user", "2026-10-29T08:20:00.000Z", { createdBy: "user", creationSource: "web", text: "/wrap today." });
   database.close();
 };
 
@@ -431,6 +443,14 @@ test("reads the day thread's own messages on the z890, with its delegates' repor
     status: "complete",
     items: [
       {
+        id: "t-news",
+        title: "Garden news",
+        project: "~/dev/garden",
+        startedBy: "Scheduled prompt",
+        parts: [0],
+        messages: ["06:00 Scheduled prompt: Write the garden news."],
+      },
+      {
         id: "t-garden",
         title: "Plan the garden",
         project: "~/dev/garden",
@@ -446,10 +466,21 @@ test("reads the day thread's own messages on the z890, with its delegates' repor
           "09:10 User, on the phone: Add tomatoes.",
         ],
       },
+      { id: "t-wrap", title: "Wrap up today", project: "~/dev/garden", startedBy: "User", parts: [0], messages: ["09:20 User: /wrap today."] },
     ],
   });
-  // The subagent's run counts under the thread that started it.
+  // The subagent's run counts under the thread that started it. The daily task's thread, which the user didn't prompt, and the wrap stay off the timeline.
   expect(onZ890.collected.timeline.threads.items.map((thread) => [thread.id, thread.prompts.length, thread.runs.length])).toEqual([["t-garden", 2, 1]]);
+});
+
+test("tells a thread a repeating scheduled task started, and one that wraps a day, from a thread a task scheduled once posted to", () => {
+  const t3 = onZ890.collected.sources.t3;
+  if (!t3.ok) throw new Error("T3 Code was read on the z890.");
+  expect(t3.value.dayThreads.map(({ id, startedByRepeatingTask, wraps }) => [id, startedByRepeatingTask, wraps])).toEqual([
+    ["t-garden", false, false],
+    ["t-news", true, false],
+    ["t-wrap", false, true],
+  ]);
 });
 
 test("keeps each part's own windows, and the timeline's windows with titles only for the user's own", () => {
