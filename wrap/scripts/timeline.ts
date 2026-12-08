@@ -1,6 +1,6 @@
 // The day's timeline and its parts. compose builds the report's timeline from it, and the agent writes a title and a few lines per part.
 //
-// A part starts as a stretch of the user's screen time: the timeline's pieces joined across gaps shorter than PART_GAP_MINUTES. A stretch with less than PART_MIN_MINUTES of screen time joins the stretch before it, or the one after it when it comes first, so a short check at night doesn't need lines of its own. Things that happened, such as a landed pull request, a prompt or an agent's run, belong to the part whose bound holds them: from the start of its stretch to the start of the next one, the first part from the start of the journal day, and the last part to its end. A part's printed time range covers its screen time and everything placed in it, so it can begin before its stretch and end after it.
+// A part starts as a stretch of the user's screen time: the timeline's pieces joined across gaps shorter than PART_GAP_MINUTES. A stretch with less than PART_MIN_MINUTES of screen time joins the stretch before it, or the one after it when it comes first, so a short check at night doesn't need lines of its own. Things that happened, such as a landed pull request, a prompt or an agent's run, belong to the part whose bound holds them: from the start of its stretch to the start of the next one, the first part from the start of the journal day, and the last part to its end. A part's printed time range covers its screen time and everything placed in it, so it can begin before its stretch and end after it, except what agents did outside the user's day (`Timeline.userDay`).
 
 import { areaWithin, type Corrections, isT3Window, NO_CORRECTIONS, threadArea } from "./areas.ts";
 import { compareText } from "./compare.ts";
@@ -61,12 +61,25 @@ export type Timeline = {
   readonly threads: { readonly status: ListStatus; readonly items: readonly TimelineThread[] };
   /** From the mailboxes that could be read, the earliest first. */
   readonly sentMail: { readonly status: ListStatus; readonly items: readonly SentMail[] };
+  /**
+   * From the user's first screen time, prompt or sent mail in the journal day to their last; null when there is none.
+   * What agents did outside it, such as the night shift's runs and the pull requests they landed while the user slept, isn't drawn on the timeline and doesn't widen a part's range, because it would stretch the timeline's axis to the ends of the journal day. The figures still count it.
+   */
+  readonly userDay: Interval | null;
 };
+
+/** Whether an instant lies outside the user's day. */
+export const outsideUserDay = (timeline: Timeline, ms: number): boolean =>
+  timeline.userDay !== null && (ms < timeline.userDay.start || ms > timeline.userDay.end);
+
+/** The parts of the intervals within the user's day, or all of them on a day without screen time, prompts or sent mail. */
+export const withinUserDay = (timeline: Timeline, intervals: readonly Interval[]): Interval[] =>
+  timeline.userDay === null ? [...intervals] : clip(intervals, timeline.userDay);
 
 export type DayPart = {
   readonly start: string;
   readonly end: string;
-  /** start and end as clock times, such as "09:10–11:45": the first and last minute of the part's screen time, prompts, agent runs, and the tasks, threads, pull requests and appointments placed in it. */
+  /** start and end as clock times, such as "09:10–11:45". */
   readonly clock: string;
   readonly screenMinutes: number;
   /** Of screenMinutes, the time with T3 Code in front. */
@@ -198,15 +211,21 @@ export const buildTimeline = (window: DayWindow, sources: Sources, corrections: 
   const summary = usableSummary(window, sources);
   const threads = dayThreads(window, sources, summary, corrections);
   const mail = sentMails(window, sources);
-  if (summary === null) return { status: "missing", pieces: [], paused: [], categoryLabels: {}, windows: [], threads, sentMail: mail };
+  const pieces = summary === null ? [] : clipped(summary.timeline, day);
+  // Every prompt counts, also those in threads the timeline leaves out, such as a wrap.
+  const prompts = sources.t3.ok ? sources.t3.value.prompts.map((prompt) => Date.parse(prompt.at)).filter((at) => inDay(at, day)) : [];
+  const user = [...pieces, ...[...prompts, ...mail.items.map((sent) => sent.at)].map((at) => ({ start: at, end: at }))];
+  const userDay = user.length === 0 ? null : { start: Math.min(...user.map((entry) => entry.start)), end: Math.max(...user.map((entry) => entry.end)) };
+  if (summary === null) return { status: "missing", pieces, paused: [], categoryLabels: {}, windows: [], threads, sentMail: mail, userDay };
   return {
     status: summary.hosts.every((host) => host.status === "complete") ? "complete" : "partial",
-    pieces: clipped(summary.timeline, day),
+    pieces,
     paused: clip(summary.pausedIntervals, day),
     categoryLabels: Object.fromEntries(summary.categories.map((category) => [category.id, category.label])),
     windows: screenWindows(clipped(summary.windows, day)),
     threads,
     sentMail: mail,
+    userDay,
   };
 };
 
@@ -244,8 +263,8 @@ export const partAt = (bounds: PartBounds, ms: number): number | null => {
 const byMinutes = <T extends { readonly minutes: number; readonly label: string }>(a: T, b: T): number =>
   b.minutes - a.minutes || compareText(a.label, b.label);
 
-/** When something placed in a part happened: an instant, with start equal to end, or an appointment. */
-export type Moment = Interval & { readonly part: number | null };
+/** When something placed in a part happened: an instant, with start equal to end, or an appointment. byAgents marks what agents may have done on their own, such as landing a pull request. */
+export type Moment = Interval & { readonly part: number | null; readonly byAgents: boolean };
 
 /** The screen time with T3 Code in front, and the time an agent ran while the user had no screen time, outside the pauses. */
 export const splitTime = (pieces: readonly Interval[], paused: readonly Interval[], windows: readonly WindowPiece[], runs: readonly Interval[]) => {
@@ -304,12 +323,12 @@ export const buildParts = (timeline: Timeline, bounds: PartBounds, moments: read
     }));
     // An appointment can begin before the journal day or run into the next part, so only its time within this part's bound counts.
     const placed = moments
-      .filter((moment) => moment.part === index)
+      .filter((moment) => moment.part === index && !(moment.byAgents && outsideUserDay(timeline, moment.end)))
       .map((moment) => ({ start: Math.max(moment.start, bound.start), end: Math.min(moment.end, bound.end) }));
     // Every part has screen time, so the range is never empty.
     const covered = [
       ...pieces,
-      ...threads.flatMap((entry) => [...entry.runs, ...entry.prompts.map((prompt) => ({ start: prompt.at, end: prompt.at }))]),
+      ...threads.flatMap((entry) => [...withinUserDay(timeline, entry.runs), ...entry.prompts.map((prompt) => ({ start: prompt.at, end: prompt.at }))]),
       ...placed,
     ];
     const start = Math.min(...covered.map((interval) => interval.start));

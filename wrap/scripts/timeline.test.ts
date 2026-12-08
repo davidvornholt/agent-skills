@@ -29,6 +29,7 @@ const timeline = (pieces: Timeline["pieces"]): Timeline => ({
   windows: [],
   threads: { status: "complete", items: [] },
   sentMail: { status: "complete", items: [] },
+  userDay: pieces.length === 0 ? null : { start: Math.min(...pieces.map((entry) => entry.start)), end: Math.max(...pieces.map((entry) => entry.end)) },
 });
 const clocks = (pieces: Timeline["pieces"]) => {
   const built = timeline(pieces);
@@ -204,6 +205,27 @@ describe("buildTimeline", () => {
       { at: utc("08:20"), fromPhone: false },
       { at: utc("09:25"), fromPhone: true },
     ]);
+  });
+
+  test("spans the user's day from their first screen time, prompt or sent mail to their last", () => {
+    if (!sources.t3.ok) throw new Error("The fixture has T3 Code data.");
+    const t3 = sources.t3.value;
+    expect(buildTimeline(WINDOW, sources).userDay).toEqual({ start: Date.parse("2026-10-29T08:00:00+01:00"), end: Date.parse("2026-10-30T02:00:00+01:00") });
+    const early = { threadId: "t-parser", at: "2026-10-29T05:30:00.000Z", fromPhone: true };
+    const late = { threadId: "t-parser", at: "2026-10-30T01:30:00.000Z", fromPhone: true };
+    const withPhone = { ...sources, t3: { ok: true as const, value: { ...t3, prompts: [early, ...t3.prompts, late] } } };
+    expect(buildTimeline(WINDOW, withPhone).userDay).toEqual({ start: Date.parse(early.at), end: Date.parse(late.at) });
+    const quiet = {
+      ...sources,
+      summary: { ok: false as const, error: "unreadable" },
+      mail: { ok: false as const, error: "unreadable" },
+      t3: { ok: true as const, value: { ...t3, prompts: [] } },
+    };
+    expect(buildTimeline(WINDOW, quiet).userDay).toBeNull();
+    // A prompt in a thread the timeline leaves out, such as a wrap, still bounds the user's day.
+    const wraps = t3.dayThreads.map((thread) => ({ ...thread, wraps: thread.id === "t-parser" }));
+    const onlyWrap = { ...quiet, t3: { ok: true as const, value: { ...t3, dayThreads: wraps, prompts: [early] } } };
+    expect(buildTimeline(WINDOW, onlyWrap).userDay).toEqual({ start: Date.parse(early.at), end: Date.parse(early.at) });
   });
 
   test("leaves out a thread with neither a run nor a prompt within the day", () => {

@@ -370,14 +370,14 @@ const kontor = (reading: Sources["kontor"]): ReportInputs["kontor"] => {
 type Placed = Pick<ReportInputs, "handedOffTasks" | "settledThreads" | "landedPrs" | "closedPrs" | "appointments">;
 
 const moments = (placed: Placed): Moment[] => {
-  const instant = (part: number | null, iso: string): Moment => ({ part, start: Date.parse(iso), end: Date.parse(iso) });
+  const instant = (part: number | null, iso: string, byAgents: boolean): Moment => ({ part, start: Date.parse(iso), end: Date.parse(iso), byAgents });
   return [
-    ...placed.handedOffTasks.items.map((task) => instant(task.part, task.doneAt)),
-    ...placed.settledThreads.items.map((thread) => instant(thread.part, thread.settledAt)),
-    ...placed.landedPrs.items.map((pr) => instant(pr.part, pr.mergedAt)),
-    ...placed.closedPrs.items.map((pr) => instant(pr.part, pr.closedAt)),
+    ...placed.handedOffTasks.items.map((task) => instant(task.part, task.doneAt, false)),
+    ...placed.settledThreads.items.map((thread) => instant(thread.part, thread.settledAt, true)),
+    ...placed.landedPrs.items.map((pr) => instant(pr.part, pr.mergedAt, true)),
+    ...placed.closedPrs.items.map((pr) => instant(pr.part, pr.closedAt, true)),
     ...placed.appointments.items.flatMap((event) =>
-      event.start === null || event.end === null ? [] : [{ part: event.part, start: Date.parse(event.start), end: Date.parse(event.end) }],
+      event.start === null || event.end === null ? [] : [{ part: event.part, start: Date.parse(event.start), end: Date.parse(event.end), byAgents: false }],
     ),
   ];
 };
