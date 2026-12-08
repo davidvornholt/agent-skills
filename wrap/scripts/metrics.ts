@@ -1,4 +1,4 @@
-// Bump METRICS_VERSION whenever any definition below changes, even when the shape stays, because Postlude only compares days with the same version. The next wrap's `wrap.ts remeasure` (remeasure.ts) then measures the stored days the activity log still holds again.
+// Bump METRICS_VERSION whenever any definition below changes, even when the shape stays, because Postlude only compares days with the same version.
 //
 // Coverage statuses:
 // - complete: the source gave everything.
