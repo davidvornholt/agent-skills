@@ -5,6 +5,7 @@
 import { compareText } from "./compare.ts";
 import { type Interval, totalMs } from "./intervals.ts";
 import { parseSummary, type Summary, type SummaryCategory, type TimelinePiece, type WindowPiece } from "./metrics.ts";
+import type { T3Author } from "./sources.ts";
 
 /** The areas of the wrapping agent's tasks: area ids by the exact title of a window other than T3 Code's, and by thread id. */
 export type Corrections = { readonly windows: ReadonlyMap<string, string>; readonly threads: ReadonlyMap<string, string> };
@@ -78,15 +79,17 @@ const threadIn = <T extends { readonly title: string; readonly project: string }
 const SENT_WITHIN_MS = 5_000;
 
 /** A day thread as a T3 Code window may show it. */
-type ShownThread = { readonly title: string; readonly project: string; readonly firstPromptAt: string | null };
+type ShownThread = { readonly title: string; readonly project: string; readonly firstPromptAt: string | null; readonly startedBy: T3Author | null };
 
 /**
- * The thread a T3 Code window shows: the one its title names (threadIn), or, for a window titled only "T3 Code", the thread whose first prompt was sent as the window ended. T3 Code titles its window so while the user writes a new thread's first prompt, because the thread doesn't exist until it is sent. undefined for any other window, which keeps the area the rules gave it.
+ * The thread a T3 Code window shows: the one its title names (threadIn), or, for a window titled only "T3 Code", the thread the user started on the computer whose first prompt was sent as the window ended. T3 Code titles its window so while the user writes a new thread's first prompt, because the thread doesn't exist until it is sent; a thread started on the phone was written elsewhere. undefined for any other window, which keeps the area the rules gave it.
  */
 export const shownThread = <T extends ShownThread>(window: WindowPiece, threads: readonly T[]): T | undefined => {
   if (!isT3Window(window)) return undefined;
   if (!T3_TITLE.test(window.title ?? "")) return threadIn(window.title, threads);
-  const sent = threads.filter((thread) => thread.firstPromptAt !== null && Math.abs(Date.parse(thread.firstPromptAt) - window.end) <= SENT_WITHIN_MS);
+  const sent = threads.filter(
+    (thread) => thread.startedBy === "user" && thread.firstPromptAt !== null && Math.abs(Date.parse(thread.firstPromptAt) - window.end) <= SENT_WITHIN_MS,
+  );
   return sent.length === 1 ? sent[0] : undefined;
 };
 
