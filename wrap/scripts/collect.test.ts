@@ -490,6 +490,7 @@ test("keeps each part's own windows, and the timeline's windows with titles only
     end: Date.parse("2026-10-29T11:31:00+01:00"),
     app: "Calculator",
     title: "Split the bill - Calculator",
+    thread: null,
   });
   // T3 Code's own window, which only the raw summary in sources keeps.
   expect(JSON.stringify({ ...collected, sources: null })).not.toContain("T3 Code (Beta)");

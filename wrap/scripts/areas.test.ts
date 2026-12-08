@@ -22,7 +22,7 @@ const named = (title: string) => ({
   ...summary,
   windows: summary.windows.map((window) => (window.title === "T3 Code (Beta)" ? { ...window, title: `sp-cli / ${title}` } : window)),
 });
-const tidy = { id: "t-tidy", title: "Tidy tests", project: "~/dev/sp-cli" };
+const tidy = { id: "t-tidy", title: "Tidy tests", project: "~/dev/sp-cli", firstPromptAt: null, startedBy: "user" as const };
 
 describe("correctedSummary", () => {
   test("leaves the summary as it is when nothing moves, so its own numbers stand", () => {
@@ -68,15 +68,32 @@ describe("correctedSummary", () => {
   });
 
   test("gives a T3 Code window the area of its thread's project, by the longest thread title that ends the window's title", () => {
-    const night = { id: "t-night", title: "Night / Tidy tests", project: "~/dev/nix-config" };
+    const night = { ...tidy, id: "t-night", title: "Night / Tidy tests", project: "~/dev/nix-config" };
     const moved = read(correctedSummary(named("Night / Tidy tests"), DAY, [tidy, night], NO_CORRECTIONS));
     // nix-config is in no area.
     expect(moved.timeline[6]).toEqual(["14:00", "17:00", null, "~/dev/nix-config"]);
     expect(moved.unattributedMinutes).toBe(270);
   });
 
+  test('gives a T3 Code window titled only "T3 Code" the thread whose first prompt was sent as it ended, as T3 Code names a new thread\'s window then', () => {
+    // The afternoon's window, 14:00 to 17:00, is titled "T3 Code (Beta)".
+    const sent = (clock: string) => ({ ...tidy, project: "~/dev/nix-config", firstPromptAt: `2026-10-29T${clock}+01:00` });
+    const moved = read(correctedSummary(summary, DAY, [sent("17:00:03")], NO_CORRECTIONS));
+    // nix-config is in no area.
+    expect(moved.timeline[6]).toEqual(["14:00", "17:00", null, "~/dev/nix-config"]);
+    // A first prompt sent while the window stayed so was sent from elsewhere, and two sent as it ended leave it unknown.
+    expect(correctedSummary(summary, DAY, [sent("15:00:00")], NO_CORRECTIONS)).toBe(summary);
+    expect(correctedSummary(summary, DAY, [sent("17:00:00"), { ...sent("16:59:59"), id: "t-other" }], NO_CORRECTIONS)).toBe(summary);
+  });
+
+  test('gives a T3 Code window titled only "T3 Code" only to a thread the user started on the computer, not to one started on the phone', () => {
+    const sent = { ...tidy, project: "~/dev/nix-config", firstPromptAt: "2026-10-29T17:00:00+01:00" };
+    expect(read(correctedSummary(summary, DAY, [sent], NO_CORRECTIONS)).timeline[6]).toEqual(["14:00", "17:00", null, "~/dev/nix-config"]);
+    expect(correctedSummary(summary, DAY, [{ ...sent, startedBy: "phone" }], NO_CORRECTIONS)).toBe(summary);
+  });
+
   test("tells threads of the same title apart by the project the window's title begins with, and leaves a window it can't tell alone", () => {
-    const twin = { id: "t-twin", title: "Tidy tests", project: "~/dev/nix-config" };
+    const twin = { ...tidy, id: "t-twin", project: "~/dev/nix-config" };
     for (const threads of [
       [twin, tidy],
       [tidy, twin],

@@ -1,10 +1,10 @@
-// The timeline's screen row, which draws the day's screen time as stretches, each in one area and coloured by it, with what each stretch's card says.
+// The user's screen time as the timeline draws it: the screen row, which draws the whole day's as stretches, each in one area and coloured by it, and the screen time of each task's row (task-rows.ts), with what each stretch's card says.
 //
 // A stretch starts at a piece of the timeline and takes in each later piece of the same area that starts less than SWITCH_GRACE_MINUTES after the stretch's current end, with whatever lies between: switches too short to draw. Time in no area makes stretches the same way, so the stretches never overlap and show the day in the order it went.
 
 import { compareText } from "./compare.ts";
 import { toBerlinIso } from "./day.ts";
-import { clip, type Interval, totalMs } from "./intervals.ts";
+import { clip, type Interval, joinGaps, totalMs } from "./intervals.ts";
 import type { TimelinePiece } from "./metrics.ts";
 import { label, type ScreenMark, type TimelineRow } from "./report-document.ts";
 import { projectLabel, type Timeline, threadTitle } from "./timeline.ts";
@@ -104,3 +104,22 @@ export const screenRow = (timeline: Timeline, names: ReadonlyMap<string, string>
     marks: stretchesOf(timeline.pieces).map((stretch) => screenMark(stretch, timeline, names, areaLabel)),
   };
 };
+
+/** A stretch of screen time with one window in front: its app and the title of the user's own window, as the timeline's windows give them, or neither where no window is known. */
+export type Segment = Interval & { readonly app: string | null; readonly title: string | null };
+
+/** A row's screen time as stretches joined across gaps shorter than SWITCH_GRACE_MINUTES, each with its minutes on screen, apps and window titles. The stretches take the row's area. */
+export const segmentMarks = (segments: readonly Segment[]): ScreenMark[] =>
+  joinGaps(segments, SWITCH_GRACE_MINUTES * MINUTE_MS).map((stretch): ScreenMark => {
+    const own = segments.filter((segment) => overlaps(segment, stretch));
+    const apps = ranked(own, own, (segment) => segment.app).slice(0, APPS_PER_MARK);
+    const windows = ranked(own, own, (segment) => segment.title).slice(0, WINDOWS_PER_MARK);
+    return {
+      kind: "screen",
+      start: toBerlinIso(stretch.start),
+      end: toBerlinIso(stretch.end),
+      minutes: roundMinutes(totalMs(own)),
+      ...(apps.length === 0 ? {} : { apps: apps.map(({ key, ms }) => ({ name: label(key), minutes: roundMinutes(ms) })) }),
+      ...(windows.length === 0 ? {} : { windows: windows.map(({ key }) => label(key)) }),
+    };
+  });

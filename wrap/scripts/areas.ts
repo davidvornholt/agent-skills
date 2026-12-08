@@ -1,12 +1,13 @@
 // The areas the day's screen time and threads go to. The activity summary's rules give each window and T3 project an area. Collect corrects them by what a window showed, and the wrapping agent may correct them further: compose collects the day again with its corrections, so the metrics, the figures and the timeline agree.
 //
-// A T3 Code window whose title names a thread, "<project> / <thread title>", goes to that thread's project and area. A thread's area is the one the agent gave it, else the one the summary gives its project. Any other window goes to the area the agent gave its exact title. The summary's area totals are then worked out again by its own rounding (apportion in nix-config's bin/activity-digest): active time stays the same.
+// A T3 Code window that shows a thread (shownThread) goes to that thread's project and area. A thread's area is the area of the agent's task that holds it, else the one the summary gives its project. Any other window goes to the area of the task that holds its exact title. The summary's area totals are then worked out again by its own rounding (apportion in nix-config's bin/activity-digest): active time stays the same.
 
 import { compareText } from "./compare.ts";
 import { type Interval, totalMs } from "./intervals.ts";
 import { parseSummary, type Summary, type SummaryCategory, type TimelinePiece, type WindowPiece } from "./metrics.ts";
+import type { T3Author } from "./sources.ts";
 
-/** What the wrapping agent corrected: area ids by the exact title of a window other than T3 Code's, and by thread id. */
+/** The areas of the wrapping agent's tasks: area ids by the exact title of a window other than T3 Code's, and by thread id. */
 export type Corrections = { readonly windows: ReadonlyMap<string, string>; readonly threads: ReadonlyMap<string, string> };
 
 export const NO_CORRECTIONS: Corrections = { windows: new Map(), threads: new Map() };
@@ -74,7 +75,25 @@ const threadIn = <T extends { readonly title: string; readonly project: string }
   return found.length === 1 ? found[0] : undefined;
 };
 
-/** A thread's area: the one the agent gave it, else the one the summary gives its project. */
+/** How far from the end of a T3 Code window titled only "T3 Code" a thread's first prompt may be and still have been sent from it. T3 Code gives the window the new thread's title when the prompt is sent, and the window watcher notices within a second or so. */
+const SENT_WITHIN_MS = 5_000;
+
+/** A day thread as a T3 Code window may show it. */
+type ShownThread = { readonly title: string; readonly project: string; readonly firstPromptAt: string | null; readonly startedBy: T3Author | null };
+
+/**
+ * The thread a T3 Code window shows: the one its title names (threadIn), or, for a window titled only "T3 Code", the thread the user started on the computer whose first prompt was sent as the window ended. T3 Code titles its window so while the user writes a new thread's first prompt, because the thread doesn't exist until it is sent; a thread started on the phone was written elsewhere. undefined for any other window, which keeps the area the rules gave it.
+ */
+export const shownThread = <T extends ShownThread>(window: WindowPiece, threads: readonly T[]): T | undefined => {
+  if (!isT3Window(window)) return undefined;
+  if (!T3_TITLE.test(window.title ?? "")) return threadIn(window.title, threads);
+  const sent = threads.filter(
+    (thread) => thread.startedBy === "user" && thread.firstPromptAt !== null && Math.abs(Date.parse(thread.firstPromptAt) - window.end) <= SENT_WITHIN_MS,
+  );
+  return sent.length === 1 ? sent[0] : undefined;
+};
+
+/** A thread's area: its task's, else the one the summary gives its project. */
 export const threadArea = (
   thread: { readonly id: string; readonly project: string },
   categories: readonly SummaryCategory[],
@@ -84,16 +103,11 @@ export const threadArea = (
 /**
  * The raw activity summary with its windows' time moved to the areas they showed, and its timeline and area totals worked out again. It stays as it is when nothing moves, so the summary's own numbers stand.
  */
-export const correctedSummary = (
-  raw: unknown,
-  day: string,
-  threads: readonly { readonly id: string; readonly title: string; readonly project: string }[],
-  corrections: Corrections,
-): unknown => {
+export const correctedSummary = (raw: unknown, day: string, threads: readonly (ShownThread & { readonly id: string })[], corrections: Corrections): unknown => {
   const summary: Summary = parseSummary(raw, day);
   const assign = (window: WindowPiece): Assignment | null => {
     if (isT3Window(window)) {
-      const thread = threadIn(window.title, threads);
+      const thread = shownThread(window, threads);
       return thread === undefined ? null : { category: threadArea(thread, summary.categories, corrections), project: thread.project };
     }
     const area = window.title === null ? undefined : corrections.windows.get(window.title);

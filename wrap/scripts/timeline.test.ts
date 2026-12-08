@@ -6,7 +6,10 @@ import {
   appName,
   buildParts,
   buildTimeline,
+  DAY_WINDOW_MIN_MINUTES,
+  DAY_WINDOWS,
   dayWindows,
+  listedWindows,
   PART_GAP_MINUTES,
   PART_MIN_MINUTES,
   PART_WINDOW_MIN_MINUTES,
@@ -14,9 +17,6 @@ import {
   partAt,
   partBounds,
   type Timeline,
-  UNPLACED_WINDOW_MIN_MINUTES,
-  UNPLACED_WINDOWS,
-  unplacedWindows,
 } from "./timeline.ts";
 
 const at = (clock: string): number => Date.parse(`2026-10-29T${clock}:00+01:00`);
@@ -70,19 +70,19 @@ describe("parts", () => {
   });
 });
 
-describe("unplaced windows", () => {
+describe("listed windows", () => {
   const window = (start: string, end: string, app: string | null, title: string | null): WindowPiece => ({ start: at(start), end: at(end), app, title });
   const pieces = [{ ...piece("09:00", "10:00"), category: null }, piece("10:00", "11:00")];
 
-  test("add up the time each of the user's own windows spent in no area, and leave out T3 Code's, redacted and untitled ones", () => {
+  test("add up the time each of the user's own windows was in front, with the area most of it went to, and leave out T3 Code's, redacted and untitled ones", () => {
     expect(
-      unplacedWindows(
+      listedWindows(
         [
           window("09:00", "09:10", "org.example.Notes", "Seed list"),
           window("09:10", "09:20", "t3code", "postlude / Fix the parser"),
           window("09:20", "09:30", "org.example.Browser", "<redacted>"),
           window("09:30", "09:40", "accounts.exe", null),
-          // Ten minutes in no area and the rest in an area.
+          // Ten minutes in no area and thirty in an area.
           window("09:50", "10:30", "org.example.Notes", "Seed list"),
           window("09:40", "09:49", "org.example.Browser", "Shop"),
           // A glance too short to list.
@@ -91,19 +91,19 @@ describe("unplaced windows", () => {
         pieces,
       ),
     ).toEqual([
-      { app: "org.example.Notes", title: "Seed list", minutes: 20 },
-      { app: "org.example.Browser", title: "Shop", minutes: 9 },
+      { app: "org.example.Notes", title: "Seed list", area: "code", minutes: 50 },
+      { app: "org.example.Browser", title: "Shop", area: null, minutes: 9 },
     ]);
   });
 
-  test(`list at most ${UNPLACED_WINDOWS}, with at least ${UNPLACED_WINDOW_MIN_MINUTES} minute each, the most time first`, () => {
-    const many = Array.from({ length: UNPLACED_WINDOWS + 2 }, (_, index) => {
+  test(`list at most ${DAY_WINDOWS}, with at least ${DAY_WINDOW_MIN_MINUTES} minute each, the most time first`, () => {
+    const many = Array.from({ length: DAY_WINDOWS + 2 }, (_, index) => {
       const start = at("09:00") + index * 100_000;
       return { start, end: start + 59_000 + index * 1000, app: "org.example.Notes", title: `Page ${index}` };
     });
-    const listed = unplacedWindows(many, pieces);
-    expect(listed).toHaveLength(UNPLACED_WINDOWS);
-    expect(listed[0]?.title).toBe(`Page ${UNPLACED_WINDOWS + 1}`);
+    const listed = listedWindows(many, pieces);
+    expect(listed).toHaveLength(DAY_WINDOWS);
+    expect(listed[0]?.title).toBe(`Page ${DAY_WINDOWS + 1}`);
     // The first was in front for less than a minute.
     expect(listed.map((entry) => entry.title)).not.toContain("Page 0");
   });
@@ -273,6 +273,24 @@ describe("buildTimeline", () => {
       "T3 Code: null",
       "Writer: Garden plan - Writer",
     ]);
+  });
+
+  test("give a T3 Code window the thread it shows: the one its title names, or the new thread whose first prompt was sent as it ended", () => {
+    const threadOf = (built: Timeline) => built.windows.flatMap((piece) => (piece.thread === null ? [] : [[piece.start, piece.end, piece.thread]]));
+    expect(threadOf(buildTimeline(WINDOW, sources))).toEqual([]);
+    if (!sources.t3.ok) throw new Error("The fixture reads T3 Code.");
+    const t3 = sources.t3.value;
+    // The afternoon's window, titled "T3 Code (Beta)", ended as Tidy tests' first prompt was sent.
+    const sent = {
+      ...t3,
+      dayThreads: t3.dayThreads.map((thread) => (thread.id === "t-tidy" ? { ...thread, firstPromptAt: "2026-10-29T16:00:00.150Z" } : thread)),
+    };
+    expect(threadOf(buildTimeline(WINDOW, { ...sources, t3: { ok: true, value: sent } }))).toEqual([[at("14:00"), at("17:00"), "t-tidy"]]);
+    const named = {
+      ...summary,
+      windows: summary.windows.map((window) => (window.title === "T3 Code (Beta)" ? { ...window, title: "sp-cli / Tidy tests" } : window)),
+    };
+    expect(threadOf(buildTimeline(WINDOW, { ...sources, summary: { ok: true, value: named } }))).toEqual([[at("14:00"), at("17:00"), "t-tidy"]]);
   });
 
   test("names an app as people say it", () => {

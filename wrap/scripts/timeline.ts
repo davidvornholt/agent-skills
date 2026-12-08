@@ -2,7 +2,7 @@
 //
 // A part starts as a stretch of the user's screen time: the timeline's pieces joined across gaps shorter than PART_GAP_MINUTES. A stretch with less than PART_MIN_MINUTES of screen time joins the stretch before it, or the one after it when it comes first, so a short check at night doesn't need lines of its own. Things that happened, such as a landed pull request, a prompt or an agent's run, belong to the part whose bound holds them: from the start of its stretch to the start of the next one, the first part from the start of the journal day, and the last part to its end. A part's printed time range covers its screen time and everything placed in it, so it can begin before its stretch and end after it, except what agents did outside the user's day (`Timeline.userDay`).
 
-import { areaWithin, type Corrections, isT3Window, NO_CORRECTIONS, threadArea } from "./areas.ts";
+import { areaWithin, type Corrections, isT3Window, NO_CORRECTIONS, shownThread, threadArea } from "./areas.ts";
 import { compareText } from "./compare.ts";
 import { type DayWindow, toBerlinClock, toBerlinIso } from "./day.ts";
 import { clip, type Interval, joinGaps, subtract, totalMinutes, totalMs, union } from "./intervals.ts";
@@ -17,9 +17,9 @@ export const PART_THREADS = 12;
 /** The windows listed per part, those in front longest first, and the least time a window needs in a part to be listed. */
 export const PART_WINDOWS = 12;
 export const PART_WINDOW_MIN_MINUTES = 2;
-/** The windows in no area listed for the wrapping agent to place, those with the most time in no area first, and the least time one needs there to be listed. */
-export const UNPLACED_WINDOWS = 30;
-export const UNPLACED_WINDOW_MIN_MINUTES = 1;
+/** The windows listed for the wrapping agent to put in tasks, those in front longest first, and the least time one needs on the day to be listed. */
+export const DAY_WINDOWS = 200;
+export const DAY_WINDOW_MIN_MINUTES = 1;
 
 const REDACTED = "<redacted>";
 
@@ -35,7 +35,7 @@ export type TimelineThread = {
   readonly id: string;
   readonly title: string;
   readonly project: string;
-  /** The thread's area: the one the agent gave it, else the summary category that files its project; null when neither does. */
+  /** The thread's area: its task's, else the summary category that files its project; null when neither does. */
   readonly category: string | null;
   /** When at least one agent of the thread was running. */
   readonly runs: readonly Interval[];
@@ -44,8 +44,8 @@ export type TimelineThread = {
   readonly pullRequests: readonly { readonly repository: string; readonly number: number; readonly mergedAt: number }[];
 };
 
-/** A stretch in which a window was in front: its app, by the name people say, and its title where it is one of the user's own windows, not T3 Code's. */
-export type ScreenWindow = Interval & { readonly app: string; readonly title: string | null };
+/** A stretch in which a window was in front: its app, by the name people say, or null where the summary couldn't name it, its title where it is one of the user's own windows, not T3 Code's, and the id of the day's thread a T3 Code window shows (areas.ts). */
+export type ScreenWindow = Interval & { readonly app: string | null; readonly title: string | null; readonly thread: string | null };
 
 /** A sent mail. The report's timeline shows its subject on hover. */
 export type SentMail = { readonly at: number; readonly mailbox: string; readonly subject: string };
@@ -152,12 +152,22 @@ const ownWindow = (piece: WindowPiece): boolean =>
 export const ownTitles = (window: DayWindow, sources: Sources): Set<string> =>
   new Set(dayWindows(window, sources).flatMap((piece) => (piece.title !== null && ownWindow(piece) ? [piece.title] : [])));
 
-const screenWindows = (windows: readonly WindowPiece[]): ScreenWindow[] =>
-  windows.flatMap((piece) =>
-    piece.app === null || piece.app === REDACTED || piece.title === REDACTED
+const screenWindows = (windows: readonly WindowPiece[], sources: Sources): ScreenWindow[] => {
+  const threads = sources.t3.ok ? sources.t3.value.dayThreads : [];
+  return windows.flatMap((piece) =>
+    (piece.app === null && piece.title === null) || piece.app === REDACTED || piece.title === REDACTED
       ? []
-      : [{ start: piece.start, end: piece.end, app: appName(piece.app), title: ownWindow(piece) ? piece.title : null }],
+      : [
+          {
+            start: piece.start,
+            end: piece.end,
+            app: piece.app === null ? null : appName(piece.app),
+            title: ownWindow(piece) ? piece.title : null,
+            thread: shownThread(piece, threads)?.id ?? null,
+          },
+        ],
   );
+};
 
 const dayThreads = (window: DayWindow, sources: Sources, summary: Summary | null, corrections: Corrections): Timeline["threads"] => {
   if (!sources.t3.ok) return { status: "missing", items: [] };
@@ -205,7 +215,7 @@ export const sentMails = (window: DayWindow, sources: Sources): Timeline["sentMa
   return { status, items };
 };
 
-/** The day's timeline. corrections holds the areas the wrapping agent gave threads; collect has already moved the summary's window time to them. */
+/** The day's timeline. corrections holds the areas of the wrapping agent's tasks; collect has already moved the summary's window time to them. */
 export const buildTimeline = (window: DayWindow, sources: Sources, corrections: Corrections = NO_CORRECTIONS): Timeline => {
   const day = windowInterval(window);
   const summary = usableSummary(window, sources);
@@ -222,7 +232,7 @@ export const buildTimeline = (window: DayWindow, sources: Sources, corrections: 
     pieces,
     paused: clip(summary.pausedIntervals, day),
     categoryLabels: Object.fromEntries(summary.categories.map((category) => [category.id, category.label])),
-    windows: screenWindows(clipped(summary.windows, day)),
+    windows: screenWindows(clipped(summary.windows, day), sources),
     threads,
     sentMail: mail,
     userDay,
@@ -275,25 +285,24 @@ export const splitTime = (pieces: readonly Interval[], paused: readonly Interval
   };
 };
 
-export type UnplacedWindow = { readonly app: string | null; readonly title: string; readonly minutes: number };
+export type ListedWindow = { readonly app: string | null; readonly title: string; readonly area: string | null; readonly minutes: number };
 
-/** The user's own windows with a title whose time went to no area, by the time they spent there. */
-export const unplacedWindows = (windows: readonly WindowPiece[], pieces: readonly TimelinePiece[]): UnplacedWindow[] => {
-  const unplaced = pieces.filter((piece) => piece.category === null);
-  const byWindow = new Map<string, { app: string | null; title: string; ms: number }>();
+/** The user's own windows with a title, by the time they were in front on the day, with the area most of it went to. */
+export const listedWindows = (windows: readonly WindowPiece[], pieces: readonly TimelinePiece[]): ListedWindow[] => {
+  const byWindow = new Map<string, { app: string | null; title: string; intervals: Interval[] }>();
   for (const piece of windows) {
     if (piece.title === null || !ownWindow(piece)) continue;
-    const ms = totalMs(clip(unplaced, piece));
-    if (ms === 0) continue;
     const key = JSON.stringify([piece.app, piece.title]);
-    const entry = byWindow.get(key) ?? { app: piece.app, title: piece.title, ms: 0 };
-    byWindow.set(key, { ...entry, ms: entry.ms + ms });
+    const entry = byWindow.get(key) ?? { app: piece.app, title: piece.title, intervals: [] };
+    byWindow.set(key, entry);
+    entry.intervals.push(piece);
   }
   return [...byWindow.values()]
-    .filter((entry) => entry.ms >= UNPLACED_WINDOW_MIN_MINUTES * 60_000)
+    .map((entry) => ({ ...entry, ms: totalMs(entry.intervals) }))
+    .filter((entry) => entry.ms >= DAY_WINDOW_MIN_MINUTES * 60_000)
     .toSorted((a, b) => b.ms - a.ms || compareText(a.app ?? "", b.app ?? "") || compareText(a.title, b.title))
-    .slice(0, UNPLACED_WINDOWS)
-    .map(({ app, title, ms }) => ({ app, title, minutes: minutes(ms) }));
+    .slice(0, DAY_WINDOWS)
+    .map(({ app, title, intervals, ms }) => ({ app, title, area: areaWithin(pieces, intervals), minutes: minutes(ms) }));
 };
 
 const partWindows = (windows: readonly WindowPiece[], pieces: readonly TimelinePiece[], bound: Interval): DayPart["windows"] => {
