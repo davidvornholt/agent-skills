@@ -577,6 +577,58 @@ describe("timelineBlock", () => {
       // T3 Code with no thread open, the docs and the minute of shopping.
       expect(moved.groups.find((group) => group.title === "Code")?.rows.at(-1)?.total).toEqual({ minutes: 26 });
     });
+
+    test("is every row's total in an area of several rows, also a task's that is only agents' work", () => {
+      const agents = thread({ id: "c", title: "Agents", runs: [{ start: at("2026-10-29T09:10:00+01:00"), end: at("2026-10-29T09:20:00+01:00") }] });
+      const withAgents: Collected = { ...day, timeline: { ...day.timeline, threads: { status: "complete", items: [...items, agents] } } };
+      const tasks = [
+        { name: "Parser", area: "code", threads: ["a"], windows: ["Parser docs - Browser"] },
+        { name: "Agents", area: "code", threads: ["c"], windows: [] },
+      ];
+      const drawnAgents = timelineBlock(withAgents, "Timeline", written({ tasks }));
+      expect(drawnAgents.groups.find((group) => group.title === "Code")?.rows.map((entry) => [entry.label, entry.total])).toEqual([
+        ["Parser", { minutes: 45 }],
+        ["Agents", { minutes: 0 }],
+        ["Docs", { minutes: 44 }],
+        [OTHER_ROW, { minutes: 11 }],
+      ]);
+    });
+
+    test("is left out on an area's only row, whose heading gives it, but shown on the only row of threads in no area, which has no heading total", () => {
+      const elsewhere = thread({ id: "c", title: "Elsewhere", category: null, prompts: [{ at: at("2026-10-29T11:05:00+01:00"), fromPhone: false }] });
+      const shown: Collected = {
+        ...day,
+        timeline: {
+          ...day.timeline,
+          windows: [...windows.slice(0, -1), window("10:59", "11:00", "Browser", "Shop - Browser"), window("11:00", "11:10", "T3 Code", null, "c")],
+          threads: { status: "complete", items: [...items, elsewhere] },
+        },
+      };
+      const groups = timelineBlock(shown, "Timeline", written()).groups;
+      expect(groups.filter((group) => group.title !== "Code").map((group) => [group.title, group.rows.map((entry) => [entry.label, entry.total])])).toEqual([
+        ["The day", [["Screen time", { minutes: 130 }]]],
+        ["Mail", [[OTHER_ROW, undefined]]],
+        ["Not categorised", [["Elsewhere", { minutes: 10 }]]],
+      ]);
+    });
+
+    test("is left out on every row when the day's screen time couldn't be read", () => {
+      const unread: Collected = {
+        ...day,
+        timeline: {
+          ...day.timeline,
+          status: "missing",
+          pieces: [],
+          windows: [],
+          categoryLabels: {},
+          threads: { status: "complete", items: items.map((entry) => ({ ...entry, category: null })) },
+        },
+      };
+      expect(rowsOf(timelineBlock(unread, "Timeline", written())).map((entry) => [entry.label, entry.total])).toEqual([
+        ["Parser", undefined],
+        ["Docs", undefined],
+      ]);
+    });
   });
 
   test("leaves a pull request whose run lies outside the user's day off the thread's later runs", () => {

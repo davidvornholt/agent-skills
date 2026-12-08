@@ -146,7 +146,7 @@ const minutesOf = (collected: Collected, category: string | null, entries: reado
 };
 
 /**
- * One group per area, in the summary's order of areas and with threads in no area last. In an area, each of the agent's tasks is a row, and each other thread one too, up to THREADS_PER_AREA, in the order they started; the area's other time and threads go to a last row. In no area, the threads beyond THREADS_PER_AREA share a last row. A row's total is the user's screen time on it, left out where it is none or where the row is its group's only one, whose heading already gives it.
+ * One group per area, in the summary's order of areas and with threads in no area last. In an area, each of the agent's tasks is a row, and each other thread one too, up to THREADS_PER_AREA, in the order they started; the area's other time and threads go to a last row. In no area, the threads beyond THREADS_PER_AREA share a last row. A row's total is the user's screen time on it, also when that is zero. It is left out on an area's only row, whose heading already gives the same number, and on every row when the day's screen time couldn't be read. Threads in no area have no heading total, so even their only row shows its own.
  */
 export const areaGroups = (
   collected: Collected,
@@ -208,12 +208,13 @@ export const areaGroups = (
     }
     const minutes = minutesOf(collected, category, entries);
     const colour = category === null ? {} : { area: label(area) };
+    const totalled = timeline.status !== "missing" && (category === null || entries.length > 1);
     const rows = entries.map(
       (entry, index): TimelineRow => ({
         label: entry.label,
         ...(entry.note === undefined ? {} : { note: entry.note }),
         ...colour,
-        ...(entries.length > 1 && (minutes[index] ?? 0) > 0 ? { total: { minutes: minutes[index] as number } } : {}),
+        ...(totalled ? { total: { minutes: minutes[index] as number } } : {}),
         marks: [...segmentMarks(entry.segments), ...threadMarks(entry.threads, refs)],
       }),
     );
