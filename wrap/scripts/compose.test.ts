@@ -242,6 +242,34 @@ describe("the agent's tasks and moments", () => {
     ]);
   });
 
+  test("draw no row for a wrap the agent put in a task, and keep the time the user looked at it in the task's area", () => {
+    if (!sources.summary.ok || !sources.t3.ok) throw new Error("The fixture has a summary and T3 Code.");
+    const raw = sources.summary.value as typeof summary;
+    // The user read yesterday's wrap in the window that showed the parser thread.
+    const day = buildCollected(WINDOW, {
+      ...sources,
+      summary: {
+        ok: true,
+        value: { ...raw, windows: raw.windows.map((window, index) => (index === 1 ? { ...window, title: "postlude / Wrap up yesterday" } : window)) },
+      },
+      t3: {
+        ok: true,
+        value: {
+          ...sources.t3.value,
+          dayThreads: sources.t3.value.dayThreads.map((thread) => (thread.id === "t-parser" ? { ...thread, title: "Wrap up yesterday", wraps: true } : thread)),
+        },
+      },
+    });
+    const { collected: wrapped, reportDocument } = composeDocument(
+      JSON.stringify({ blocks: [parts, { use: "timeline" }], tasks: [{ name: "Wrap up yesterday", area: "admin", threads: ["t-parser"] }] }),
+      day,
+    );
+    const timeline = reportDocument.blocks[1];
+    const admin = timeline?.kind === "timeline" ? timeline.groups.find((group) => group.title === "Admin") : undefined;
+    expect(admin?.rows.map((row) => [row.label, row.total])).toEqual([["Other", undefined]]);
+    expect(wrapped.dayMetrics.categories.find((category) => category.id === "admin")?.minutes).toBe(176);
+  });
+
   test("move a window of an app the summary couldn't name, as the parts list it", () => {
     if (!sources.summary.ok) throw new Error("The fixture has a summary.");
     const raw = sources.summary.value as typeof summary;

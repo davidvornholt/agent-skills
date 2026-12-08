@@ -157,7 +157,9 @@ export const areaGroups = (
   const { names, tasks } = written;
   const drawn = drawnThreads(timeline);
   const byId = new Map(drawn.map((thread) => [thread.id, thread]));
-  const taskOfThread = new Map(tasks.flatMap((task, index) => task.threads.map((id): [string, number] => [id, index])));
+  // A thread the timeline leaves out, such as a wrap, takes no row even in a task: the time the user looked at it goes to its area's other time.
+  const shown = new Set(timeline.threads.items.map((thread) => thread.id));
+  const taskOfThread = new Map(tasks.flatMap((task, index) => task.threads.flatMap((id): [string, number][] => (shown.has(id) ? [[id, index]] : []))));
   const taskOfWindow = new Map(tasks.flatMap((task, index) => task.windows.map((title): [string, number] => [title, index])));
   const nameOf = (thread: TimelineThread) => names.get(thread.id) ?? threadTitle(thread);
   const order = [...Object.keys(timeline.categoryLabels), null];
