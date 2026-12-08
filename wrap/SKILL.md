@@ -45,8 +45,7 @@ A journal day runs from 04:00 to 04:00 Europe/Berlin. You write the day's report
 ```json
 {
   "threads": {"<thread id>": "<name>"},
-  "lines": [{"name": "<line of work>", "area": "<area id>", "threads": ["<thread id>"]}],
-  "areas": {"<exact window title>": "<area id>"},
+  "tasks": [{"name": "<task>", "area": "<area id>", "threads": ["<thread id>"], "windows": ["<exact window title>"]}],
   "moments": [{"at": "2026-10-29T14:05+01:00", "label": "<at most 40 characters>"}],
   "blocks": [
     {"kind": "paragraph", "text": "<paragraph>\n\n<paragraph>"},
@@ -76,14 +75,13 @@ What to write:
 - The report looks back, so nothing in it reads as a to-do for the user.
 - If time that is likely to come back fits none of the areas, suggest a new area for it in a callout at the end of the report.
 
-What shapes the timeline, all optional:
+What shapes the timeline:
 
+- `tasks` are what the user worked on during the day, such as "Plan the garden" or "Release the parser", each a row under its area on the timeline. A row draws when the user was on the task's windows and when agents worked on its threads, and its number is the user's own screen time on it, so the user sees what their time went to. Take your time over them: read the windows and conversations and group everything that served one goal into one task, across apps and threads, and give each task the area its work belongs to (`reportInputs.areas` lists them), even when the rules put its windows or its threads' project elsewhere, such as a clothing question asked in the school repository. `reportInputs.windows` lists the user's own windows by exact title with the area the rules gave them and their minutes; put every window with a few minutes that belongs to something the user did in a task, and every thread in one. A thread's T3 Code windows follow it, so tasks list only other windows. A window or thread belongs to one task. Time in no task shows as the area's last row, "Other".
 - `threads` names threads whose T3 titles are unclear; your text and the timeline use the names.
-- `lines` groups the threads that served one goal into a line of work, which the timeline draws as one row under its area. Give each line the area its work belongs to (`reportInputs.areas` lists them); a line without one takes the area of its first thread that has one. A thread's T3 Code window time goes to its line's area, so sort every thread whose project's area is wrong for it, such as a clothing question asked in the school repository.
-- `areas` moves a window to another area by its exact title, as `reportInputs.parts[].windows` gives it with the area the rules gave it; `reportInputs.unplacedWindows` lists the windows whose time is in no area. Move every window whose area is wrong or missing that you can place.
 - `moments` marks up to 12 turning points on the timeline, such as a decision, a launch, a result or an appointment that mattered, labelled so the user finds them at a glance.
 
-Compose then works out the areas' minutes again, so the tiles, the figures and the stored metrics follow your areas.
+Compose then works out the areas' minutes again, so the tiles, the figures and the stored metrics follow your tasks' areas.
 
 Blocks:
 

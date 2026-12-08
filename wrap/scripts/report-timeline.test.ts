@@ -2,8 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { toBerlinIso } from "./day.ts";
 import { buildCollected, type Collected } from "./day-report.ts";
 import { LABEL_MAX_LENGTH, PULL_REQUESTS_PER_RUN, type TimelineBlock, type TimelineMark } from "./report-document.ts";
-import { THREADS_PER_AREA, timelineBlock, type Written } from "./report-timeline.ts";
+import { timelineBlock, type Written } from "./report-timeline.ts";
 import { APPS_PER_MARK, SWITCH_GRACE_MINUTES, THREADS_PER_MARK, WINDOWS_PER_MARK } from "./screen-marks.ts";
+import { OTHER_ROW, THREADS_PER_AREA } from "./task-rows.ts";
 import { sources, WINDOW } from "./testing/fixtures.ts";
 import type { ScreenWindow, TimelineThread } from "./timeline.ts";
 
@@ -11,7 +12,7 @@ const collected = buildCollected(WINDOW, sources);
 const TITLES = ["The parser", "Tidying tests"];
 const NAMES = new Map([["t-tidy", "Task tool tests"]]);
 const NO_NAMES = new Map<string, string>();
-const written = (fields: Partial<Written> = {}): Written => ({ titles: [], names: NO_NAMES, lines: [], moments: [], ...fields });
+const written = (fields: Partial<Written> = {}): Written => ({ titles: [], names: NO_NAMES, tasks: [], moments: [], ...fields });
 const at = (iso: string) => Date.parse(iso);
 const iso = (ms: number) => toBerlinIso(ms);
 
@@ -45,20 +46,16 @@ const row = (drawn: TimelineBlock, label: string) => {
 const marksOf = (drawn: TimelineBlock, kind: TimelineMark["kind"]) => rowsOf(drawn).flatMap((entry) => entry.marks.filter((mark) => mark.kind === kind));
 
 describe("timelineBlock", () => {
-  test("has the day's rows, the appointments, pull requests and mail, and a group of threads per area", () => {
+  test("has the day's rows, the appointments, pull requests and mail, and a group of tasks per area", () => {
     expect(block.heading).toBe("Timeline");
-    expect(block.groups.map((group) => group.title)).toEqual(["The day", "Appointments, pull requests and mail", "Code", "Not categorised"]);
-    expect(rowsOf(block).map((entry) => entry.label)).toEqual([
-      "Parts",
-      "Screen time",
-      "Appointments",
-      "Pull requests",
-      "Sent mail",
-      "Fix the parser",
-      "Task tool tests",
-      "Write docs",
-      "Night build",
-      "Watch the deploy",
+    expect(block.groups.map((group) => [group.title, group.rows.map((entry) => entry.label)])).toEqual([
+      ["The day", ["Parts", "Screen time"]],
+      ["Appointments, pull requests and mail", ["Appointments", "Pull requests", "Sent mail"]],
+      // Every area with screen time has a group, and time no row takes goes to its last row.
+      ["Mail", [OTHER_ROW]],
+      ["Code", ["Fix the parser", "Task tool tests", "Write docs", OTHER_ROW]],
+      ["Admin", [OTHER_ROW]],
+      ["Not categorised", ["Night build", "Watch the deploy"]],
     ]);
     // A thread the agent named keeps its T3 title in the note, so it can still be found in T3 Code.
     expect(row(block, "Task tool tests").note).toBe("Tidy tests · sp-cli");
@@ -164,10 +161,11 @@ describe("timelineBlock", () => {
       end: nine + index * 600_000 + (index + 1) * 60_000,
       app: `App ${index + 1}`,
       title: `Window ${index + 1}`,
+      thread: null,
     }));
     const pieces = [{ start: nine, end: nine + 3_600_000, category: "code", project: null }];
     const drawn = timelineBlock(withTimeline({ ...bare, pieces, windows }, quiet), "Timeline", written());
-    expect(marksOf(drawn, "screen")).toEqual([
+    expect(row(drawn, "Screen time").marks).toEqual([
       {
         kind: "screen",
         start: "2026-10-29T09:00:00+01:00",
@@ -189,7 +187,7 @@ describe("timelineBlock", () => {
     const apart = { start: at("2026-10-29T09:59:00+01:00") + SWITCH_GRACE_MINUTES * 60_000, end: at("2026-10-29T10:05:00+01:00"), category: "code" };
     const pieces = [...short, ...mail, apart].map((piece) => ({ ...piece, project: "~/dev/postlude" })).toSorted((a, b) => a.start - b.start);
     const drawn = timelineBlock(withTimeline({ ...bare, pieces }, quiet), "Timeline", written());
-    expect(marksOf(drawn, "screen")).toEqual([
+    expect(row(drawn, "Screen time").marks).toEqual([
       { kind: "screen", start: "2026-10-29T09:00:00+01:00", end: "2026-10-29T09:59:00+01:00", area: "Code", minutes: 20, projects: ["postlude"] },
       { kind: "screen", start: "2026-10-29T10:01:00+01:00", end: "2026-10-29T10:05:00+01:00", area: "Code", minutes: 4, projects: ["postlude"] },
     ]);
@@ -211,7 +209,9 @@ describe("timelineBlock", () => {
     ];
     const drawn = timelineBlock(withTimeline({ ...bare, pieces }, quiet), "Timeline", written());
     expect(
-      marksOf(drawn, "screen").map((mark) => (mark.kind === "screen" ? [mark.start.slice(11, 16), mark.end.slice(11, 16), mark.area, mark.minutes] : [])),
+      row(drawn, "Screen time").marks.map((mark) =>
+        mark.kind === "screen" ? [mark.start.slice(11, 16), mark.end.slice(11, 16), mark.area, mark.minutes] : [],
+      ),
     ).toEqual([
       ["09:00", "09:30", "Code", 30],
       ["09:30", "09:32", "Mail", 2],
@@ -235,7 +235,7 @@ describe("timelineBlock", () => {
       "Timeline",
       written({ names: new Map([["t-0", "First"]]) }),
     );
-    expect(marksOf(drawn, "screen")[0]).toMatchObject({ threads: ["First", "Thread 2", "Thread 3", "Thread 4", "Thread 5"], moreThreads: 2 });
+    expect(row(drawn, "Screen time").marks[0]).toMatchObject({ threads: ["First", "Thread 2", "Thread 3", "Thread 4", "Thread 5"], moreThreads: 2 });
   });
 
   test("gives a thread's runs, joined where they overlap, with the pull requests they landed, and its prompts", () => {
@@ -430,28 +430,32 @@ describe("timelineBlock", () => {
         project: null,
       }));
       const rows = rowsOf(timelineBlock(withTimeline({ ...bare, pieces }, quiet), "Timeline", written()));
+      // The area's last row, alone in its group, has no total, because the group's heading gives it.
       expect(rows.map((entry) => [entry.label, entry.total, entry.marks.length])).toEqual([
         ["Screen time (1 of 2)", { minutes: POSTLUDE_LIMIT + 1 }, POSTLUDE_LIMIT],
         ["Screen time (2 of 2)", undefined, 1],
+        [`${OTHER_ROW} (1 of 2)`, undefined, POSTLUDE_LIMIT],
+        [`${OTHER_ROW} (2 of 2)`, undefined, 1],
       ]);
     });
   });
 
-  test("draws each line of work as one row under the area the agent gave it, with all its threads' marks and their names in its note", () => {
+  test("draws each task as one row under its area, with all its threads' marks and their names in its note", () => {
     const drawn = timelineBlock(
       whole,
       "Timeline",
       written({
         names: NAMES,
-        lines: [
-          { name: "Release", area: "admin", threads: ["t-night", "t-deploy"] },
-          { name: "Tests", area: "code", threads: ["t-tidy", "t-docs"] },
+        tasks: [
+          { name: "Release", area: "admin", threads: ["t-night", "t-deploy"], windows: [] },
+          { name: "Tests", area: "code", threads: ["t-tidy", "t-docs"], windows: [] },
         ],
       }),
     );
     expect(drawn.groups.slice(2).map((group) => [group.title, group.rows.map((entry) => entry.label)])).toEqual([
-      ["Code", ["Fix the parser", "Tests"]],
-      ["Admin", ["Release"]],
+      ["Mail", [OTHER_ROW]],
+      ["Code", ["Fix the parser", "Tests", OTHER_ROW]],
+      ["Admin", ["Release", OTHER_ROW]],
     ]);
     expect(row(drawn, "Release")).toMatchObject({ note: "Night build; Watch the deploy", area: "Admin" });
     expect(row(drawn, "Tests").note).toBe("Task tool tests; Write docs");
@@ -467,6 +471,112 @@ describe("timelineBlock", () => {
       { kind: "prompt", at: "2026-10-29T14:50:00+01:00" },
       { kind: "prompt", at: "2026-10-29T15:45:00+01:00" },
     ]);
+  });
+
+  describe("a task's screen time", () => {
+    const piece = (start: string, end: string, category: string | null) => ({
+      start: at(`2026-10-29T${start}:00+01:00`),
+      end: at(`2026-10-29T${end}:00+01:00`),
+      category,
+      project: null,
+    });
+    const window = (start: string, end: string, app: string, title: string | null, threadId: string | null = null): ScreenWindow => ({
+      start: at(`2026-10-29T${start}:00+01:00`),
+      end: at(`2026-10-29T${end}:00+01:00`),
+      app,
+      title,
+      thread: threadId,
+    });
+    const pieces = [piece("09:00", "10:00", "code"), piece("10:00", "10:20", "mail"), piece("10:20", "11:00", "code"), piece("11:00", "11:10", null)];
+    const windows = [
+      window("09:00", "09:30", "T3 Code", null, "a"),
+      window("09:30", "09:45", "Browser", "Parser docs - Browser"),
+      window("09:45", "09:50", "T3 Code", null, "b"),
+      // T3 Code with no thread open, which no row takes.
+      window("09:50", "10:00", "T3 Code", null),
+      window("10:00", "10:20", "Mail", "Inbox - Mail"),
+      window("10:20", "10:59", "T3 Code", null, "b"),
+      window("10:59", "11:10", "Browser", "Shop - Browser"),
+    ];
+    const items = [
+      thread({ id: "a", title: "Parser", prompts: [{ at: at("2026-10-29T09:05:00+01:00"), fromPhone: false }] }),
+      thread({ id: "b", title: "Docs", runs: [{ start: at("2026-10-29T09:46:00+01:00"), end: at("2026-10-29T10:40:00+01:00") }] }),
+    ];
+    const day: Collected = {
+      ...withTimeline({ ...bare, pieces, windows, threads: { status: "complete", items } }, quiet),
+      dayMetrics: {
+        ...collected.dayMetrics,
+        categories: [
+          { id: "code", label: "Code", minutes: 100 },
+          { id: "mail", label: "Mail", minutes: 20 },
+        ],
+      },
+    };
+    const drawn = timelineBlock(day, "Timeline", written({ tasks: [{ name: "Parser", area: "code", threads: ["a"], windows: ["Parser docs - Browser"] }] }));
+
+    test("goes to the row of the task that holds its thread or its window's title, and to the thread's own row", () => {
+      expect(row(drawn, "Parser").marks).toEqual([
+        {
+          kind: "screen",
+          start: "2026-10-29T09:00:00+01:00",
+          end: "2026-10-29T09:45:00+01:00",
+          minutes: 45,
+          apps: [
+            { name: "T3 Code", minutes: 30 },
+            { name: "Browser", minutes: 15 },
+          ],
+          windows: ["Parser docs - Browser"],
+        },
+        { kind: "prompt", at: "2026-10-29T09:05:00+01:00" },
+      ]);
+      // The thread's window time is apart from its agent's run, which ran on while the user read mail.
+      expect(row(drawn, "Docs").marks).toEqual([
+        { kind: "screen", start: "2026-10-29T09:45:00+01:00", end: "2026-10-29T09:50:00+01:00", minutes: 5, apps: [{ name: "T3 Code", minutes: 5 }] },
+        { kind: "screen", start: "2026-10-29T10:20:00+01:00", end: "2026-10-29T10:59:00+01:00", minutes: 39, apps: [{ name: "T3 Code", minutes: 39 }] },
+        { kind: "run", start: "2026-10-29T09:46:00+01:00", end: "2026-10-29T10:40:00+01:00" },
+      ]);
+    });
+
+    test("that no row takes goes to the area's last row, so the rows add up to the area's minutes", () => {
+      const code = drawn.groups.find((group) => group.title === "Code");
+      expect(code?.rows.map((entry) => [entry.label, entry.total?.minutes])).toEqual([
+        ["Parser", 45],
+        ["Docs", 44],
+        [OTHER_ROW, 11],
+      ]);
+      expect(code?.rows.at(-1)?.marks).toEqual([
+        { kind: "screen", start: "2026-10-29T09:50:00+01:00", end: "2026-10-29T10:00:00+01:00", minutes: 10, apps: [{ name: "T3 Code", minutes: 10 }] },
+        // The minute before the shop's window is in Code, and the rest of it in no area.
+        {
+          kind: "screen",
+          start: "2026-10-29T10:59:00+01:00",
+          end: "2026-10-29T11:00:00+01:00",
+          minutes: 1,
+          apps: [{ name: "Browser", minutes: 1 }],
+          windows: ["Shop - Browser"],
+        },
+      ]);
+      // An area's only row has no total, because its group's heading gives it; time in no area has no row. The day has no appointments, pull requests or mail.
+      expect(drawn.groups.slice(1).map((group) => [group.title, group.rows.map((entry) => [entry.label, entry.total])])).toEqual([
+        ["Mail", [[OTHER_ROW, undefined]]],
+        [
+          "Code",
+          [
+            ["Parser", { minutes: 45 }],
+            ["Docs", { minutes: 44 }],
+            [OTHER_ROW, { minutes: 11 }],
+          ],
+        ],
+      ]);
+    });
+
+    test("goes to the area's last row where the task that holds its window is in another area", () => {
+      const moved = timelineBlock(day, "Timeline", written({ tasks: [{ name: "Reading", area: "mail", threads: [], windows: ["Parser docs - Browser"] }] }));
+      // Compose moves a task's windows to its area first, so this happens only to time the move left behind.
+      expect(rowsOf(moved).map((entry) => entry.label)).not.toContain("Reading");
+      // T3 Code with no thread open, the docs and the minute of shopping.
+      expect(moved.groups.find((group) => group.title === "Code")?.rows.at(-1)?.total).toEqual({ minutes: 26 });
+    });
   });
 
   test("leaves a pull request whose run lies outside the user's day off the thread's later runs", () => {
@@ -496,7 +606,7 @@ describe("timelineBlock", () => {
     const drawn = timelineBlock(
       withTimeline({ ...bare, threads: { status: "complete", items } }, { ...quiet, landedPrs: collected.reportInputs.landedPrs }),
       "Timeline",
-      written({ lines: [{ name: "Both", area: "code", threads: ["a", "b"] }] }),
+      written({ tasks: [{ name: "Both", area: "code", threads: ["a", "b"], windows: [] }] }),
     );
     expect(row(drawn, "Both").marks).toEqual([
       {
@@ -515,7 +625,7 @@ describe("timelineBlock", () => {
     const unrun = timelineBlock(
       withTimeline({ ...bare, threads: { status: "complete", items: prompted } }, { ...quiet, landedPrs: collected.reportInputs.landedPrs }),
       "Timeline",
-      written({ lines: [{ name: "Both", area: "code", threads: ["a", "b"] }] }),
+      written({ tasks: [{ name: "Both", area: "code", threads: ["a", "b"], windows: [] }] }),
     );
     expect(marksOf(unrun, "run")).toEqual([{ kind: "run", start: "2026-10-29T09:20:00+01:00", end: "2026-10-29T09:25:00+01:00" }]);
     expect(row(unrun, "Pull requests").marks).toHaveLength(2);
@@ -527,7 +637,7 @@ describe("timelineBlock", () => {
     expect(row(drawn, "Moments").marks).toEqual([{ kind: "moment", at: "2026-10-29T14:05:00+01:00", label: "The parser ships" }]);
   });
 
-  test(`draws the ${THREADS_PER_AREA} threads of an area with the most prompts, in order of their first activity, and the rest in one row named by its threads`, () => {
+  test(`draws the ${THREADS_PER_AREA} threads of an area in no task with the most prompts, in order of their first activity, and the rest in the area's last row, named by its threads`, () => {
     const nine = at("2026-10-29T09:00:00+01:00");
     const items = Array.from({ length: THREADS_PER_AREA + 2 }, (_, index) =>
       thread({
@@ -542,8 +652,8 @@ describe("timelineBlock", () => {
       "Timeline",
       written({ names: new Map([["t-6", "Garden"]]) }),
     );
-    expect(rowsOf(drawn).map((entry) => entry.label)).toEqual(["Thread E", "Thread D", "Thread C", "Thread B", "Thread A", "2 other threads"]);
-    expect(row(drawn, "2 other threads").note).toBe("Thread F; Garden");
+    expect(rowsOf(drawn).map((entry) => entry.label)).toEqual(["Thread E", "Thread D", "Thread C", "Thread B", "Thread A", OTHER_ROW]);
+    expect(row(drawn, OTHER_ROW).note).toBe("Thread F; Garden");
   });
 
   test("names as many of the other threads as fit in a note, and counts the rest", () => {
@@ -555,7 +665,7 @@ describe("timelineBlock", () => {
       }),
     );
     const drawn = timelineBlock(withTimeline({ ...bare, threads: { status: "complete", items } }, quiet), "Timeline", written());
-    const note = row(drawn, "20 other threads").note ?? "";
+    const note = row(drawn, OTHER_ROW).note ?? "";
     expect(note.length).toBeLessThanOrEqual(LABEL_MAX_LENGTH);
     expect(note).toMatch(/^A thread with a rather long title, number \d+; .*; and \d+ more$/);
   });

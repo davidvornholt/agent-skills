@@ -186,15 +186,15 @@ describe("parts", () => {
   });
 });
 
-describe("the agent's lines, areas and moments", () => {
+describe("the agent's tasks and moments", () => {
   const corrected = (extra: object) => composeDocument(JSON.stringify({ blocks: [parts, { use: "timeline" }], ...extra }), collected);
   const groupsOf = (extra: object) => {
     const timeline = corrected(extra).reportDocument.blocks[1];
     return timeline?.kind === "timeline" ? timeline.groups.map((group) => [group.title, group.rows.map((row) => row.label)]) : [];
   };
 
-  test("move a window's time to the area the agent gave its title, after which the metrics and parts follow", () => {
-    const { collected: day } = corrected({ areas: { "Garden plan - Writer": "admin" } });
+  test("move a window's time to the area of the task that holds its title, after which the metrics, parts and rows follow", () => {
+    const { collected: day, reportDocument } = corrected({ tasks: [{ name: "Garden plan", area: "admin", windows: ["Garden plan - Writer"] }] });
     expect(day.dayMetrics).toMatchObject({
       activeMinutes: 569,
       categories: [
@@ -204,10 +204,17 @@ describe("the agent's lines, areas and moments", () => {
       ],
     });
     expect(day.reportInputs.parts[1]?.windows[0]).toMatchObject({ title: "Garden plan - Writer", area: "admin" });
+    const timeline = reportDocument.blocks[1];
+    const admin = timeline?.kind === "timeline" ? timeline.groups.find((group) => group.title === "Admin") : undefined;
+    // The accounts program, which has no title, is the admin time no task takes.
+    expect(admin?.rows.map((row) => [row.label, row.total])).toEqual([
+      ["Garden plan", { minutes: 70 }],
+      ["Other", { minutes: 67 }],
+    ]);
   });
 
-  test("give a line's threads the line's area, and a line without one the area of its first thread that has one", () => {
-    const { collected: day } = corrected({ lines: [{ name: "Release", area: "admin", threads: ["t-night", "t-deploy"] }] });
+  test("give a task's threads the task's area", () => {
+    const { collected: day } = corrected({ tasks: [{ name: "Release", area: "admin", threads: ["t-night", "t-deploy"] }] });
     expect(day.timeline.threads.items.map((thread) => [thread.id, thread.category])).toEqual([
       ["t-night", "admin"],
       ["t-parser", "code"],
@@ -215,10 +222,12 @@ describe("the agent's lines, areas and moments", () => {
       ["t-docs", "code"],
       ["t-deploy", "admin"],
     ]);
-    // The night build has no area, so the line and both its threads take the tidy thread's. The night build and the deploy watch ran only outside the user's day, which the timeline leaves out, so the line starts with the tidy thread and the deploy has no row.
-    const lines = [{ name: "Builds and tests", threads: ["t-night", "t-tidy"] }];
-    expect(groupsOf({ lines }).slice(2)).toEqual([["Code", ["Fix the parser", "Builds and tests", "Write docs"]]]);
-    expect(corrected({ lines }).collected.timeline.threads.items.find((thread) => thread.id === "t-night")?.category).toBe("code");
+    // The night build and the deploy watch ran only outside the user's day, which the timeline leaves out, so the task starts with the tidy thread.
+    expect(groupsOf({ tasks: [{ name: "Builds and tests", area: "code", threads: ["t-night", "t-tidy"] }] }).slice(2)).toEqual([
+      ["Mail", ["Other"]],
+      ["Code", ["Fix the parser", "Builds and tests", "Write docs", "Other"]],
+      ["Admin", ["Other"]],
+    ]);
   });
 
   test("move a window of an app the summary couldn't name, as the parts list it", () => {
@@ -229,7 +238,7 @@ describe("the agent's lines, areas and moments", () => {
       summary: { ok: true, value: { ...raw, windows: raw.windows.map((window) => (window.app === null ? { ...window, title: "Seed list" } : window)) } },
     });
     expect(day.reportInputs.parts[1]?.windows).toContainEqual({ app: null, title: "Seed list", area: null, minutes: 10 });
-    const moved = composeDocument(JSON.stringify({ blocks: [parts], areas: { "Seed list": "admin" } }), day).collected;
+    const moved = composeDocument(JSON.stringify({ blocks: [parts], tasks: [{ name: "Seeds", area: "admin", windows: ["Seed list"] }] }), day).collected;
     expect(moved.dayMetrics.categories.find((category) => category.id === "admin")?.minutes).toBe(77);
   });
 
@@ -250,21 +259,33 @@ describe("the agent's lines, areas and moments", () => {
     });
   });
 
-  test("refuse a thread or window that isn't the day's, a thread in two lines, an unknown area, and moments outside the day or too many", () => {
+  test("refuse a thread or window that isn't the day's, one in two tasks, a task without either or without an area, and moments outside the day or too many", () => {
     const refuses = (extra: object, message: RegExp | string) => expect(() => corrected(extra)).toThrow(message);
-    refuses({ lines: [{ name: "X", threads: ["t-elsewhere"] }] }, "lines[0].threads[0]: is not the id of one of the day's threads.");
+    refuses({ tasks: [{ name: "X", area: "code", threads: ["t-elsewhere"] }] }, "tasks[0].threads[0]: is not the id of one of the day's threads.");
     refuses(
       {
-        lines: [
-          { name: "X", threads: ["t-docs"] },
-          { name: "Y", threads: ["t-docs"] },
+        tasks: [
+          { name: "X", area: "code", threads: ["t-docs"] },
+          { name: "Y", area: "code", threads: ["t-docs"] },
         ],
       },
-      "lines[1].threads[0]: is already in lines[0]; a thread belongs to one line.",
+      "tasks[1].threads[0]: is already in tasks[0]; it belongs to one task.",
     );
-    refuses({ lines: [{ name: "X".repeat(61), threads: ["t-docs"] }] }, "lines[0].name: has 61 characters; the limit is 60.");
-    refuses({ lines: [{ name: "X", area: "garden", threads: ["t-docs"] }] }, "lines[0].area: is not an area id; the areas are mail, code, admin.");
-    refuses({ areas: { "Garden plan": "admin" } }, 'areas["Garden plan"]: is not the exact title of one of the day\'s windows');
+    refuses(
+      {
+        tasks: [
+          { name: "X", area: "mail", windows: ["Inbox - Mail"] },
+          { name: "Y", area: "admin", windows: ["Inbox - Mail"] },
+        ],
+      },
+      "tasks[1].windows[0]: is already in tasks[0]; it belongs to one task.",
+    );
+    refuses({ tasks: [{ name: "X".repeat(61), area: "code", threads: ["t-docs"] }] }, "tasks[0].name: has 61 characters; the limit is 60.");
+    refuses({ tasks: [{ name: "X", area: "garden", threads: ["t-docs"] }] }, "tasks[0].area: is not an area id; the areas are mail, code, admin.");
+    refuses({ tasks: [{ name: "X", threads: ["t-docs"] }] }, "tasks[0].area: is not an area id");
+    refuses({ tasks: [{ name: "X", area: "code" }] }, "tasks[0]: has no threads and no windows; a task needs at least one.");
+    refuses({ tasks: [{ name: "X", area: "admin", windows: ["Garden plan"] }] }, "tasks[0].windows[0]: is not the exact title of one of the day's windows");
+    refuses({ tasks: [{ name: "X", area: "code", windows: ["T3 Code (Beta)"] }] }, "T3 Code's windows follow their threads.");
     refuses({ moments: [{ at: "2026-10-30T04:00+01:00", label: "Late" }] }, "moments[0].at: is not an instant within the journal day");
     refuses({ moments: [{ at: "09:30", label: "Early" }] }, "moments[0].at: is not an instant within the journal day");
     refuses({ moments: [{ at: "2026-10-29T09:30+01:00", label: "X".repeat(41) }] }, "moments[0].label: has 41 characters; the limit is 40.");

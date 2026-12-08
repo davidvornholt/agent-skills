@@ -1,4 +1,4 @@
-// Composes the report document from what the agent writes on stdin. The agent chooses the blocks, their order and their headings, and writes the words; it places the blocks that carry data with {"use": name}, and this script builds those from the collected data, so every figure in the report is one that was collected. The agent may also move threads and windows to other areas, group threads into lines of work, and pick moments for the timeline; compose then collects the day again from what collect read, with those corrections, so every figure agrees with them. Postlude's `agent-area check` then holds the document to Postlude's schema, which sets the limits.
+// Composes the report document from what the agent writes on stdin. The agent chooses the blocks, their order and their headings, and writes the words; it places the blocks that carry data with {"use": name}, and this script builds those from the collected data, so every figure in the report is one that was collected. The agent may also group threads and windows into tasks, each in an area, and pick moments for the timeline; compose then collects the day again from what collect read, with the tasks' areas, so every figure agrees with them. Postlude's `agent-area check` then holds the document to Postlude's schema, which sets the limits.
 
 import type { Corrections } from "./areas.ts";
 import { dayWindow } from "./day.ts";
@@ -14,17 +14,18 @@ import {
   type RichText,
   type Span,
 } from "./report-document.ts";
-import { type KeyMoment, type Line, timelineBlock } from "./report-timeline.ts";
+import { type KeyMoment, timelineBlock } from "./report-timeline.ts";
+import type { Task } from "./task-rows.ts";
 import { ownTitles } from "./timeline.ts";
 
-/** Part titles, line names and moment labels stay short, because the timeline shows them. */
+/** Part titles, task names and moment labels stay short, because the timeline shows them. */
 export const PART_TITLE_MAX_LENGTH = 60;
-export const LINE_NAME_MAX_LENGTH = 60;
+export const TASK_NAME_MAX_LENGTH = 60;
 export const MOMENT_LABEL_MAX_LENGTH = 40;
 export const MOMENTS_MAX = 12;
 
 const SHAPE =
-  '{"threads": {"<thread id>": "<name>"}, "lines": [{"name": "...", "area": "<area id>", "threads": ["<thread id>"]}], "areas": {"<window title>": "<area id>"}, "moments": [{"at": "<instant>", "label": "..."}], "blocks": [<block>, ...]}';
+  '{"threads": {"<thread id>": "<name>"}, "tasks": [{"name": "...", "area": "<area id>", "threads": ["<thread id>"], "windows": ["<window title>"]}], "moments": [{"at": "<instant>", "label": "..."}], "blocks": [<block>, ...]}';
 
 const DATA = { tiles, figures, leadTimes, appointments, pullRequests, openThreads, trackedTasks, sources, kontor } as const satisfies Record<
   string,
@@ -43,7 +44,7 @@ type Fields = Readonly<Record<string, unknown>>;
 type Context = {
   readonly collected: Collected;
   readonly names: ReadonlyMap<string, string>;
-  readonly lines: readonly Line[];
+  readonly tasks: readonly Task[];
   readonly moments: readonly KeyMoment[];
   readonly parts: PartsBlock | null;
 };
@@ -161,8 +162,8 @@ const dataBlock = (value: unknown, path: string, context: Context): Block[] => {
   if (fields.use === "timeline") {
     if (collapsed !== undefined) fail(`${path}.collapsed`, "is not for the timeline, which always shows.");
     const titles = context.parts?.parts.map((part) => part.title) ?? [];
-    const { names, lines, moments } = context;
-    return [timelineBlock(context.collected, heading ?? "Timeline", { titles, names, lines, moments })];
+    const { names, tasks, moments } = context;
+    return [timelineBlock(context.collected, heading ?? "Timeline", { titles, names, tasks, moments })];
   }
   const name = DATA_NAMES.find((known) => known === fields.use);
   if (name === undefined) fail(`${path}.use`, `names no data block; the data blocks are ${DATA_BLOCKS.join(", ")}.`);
@@ -296,45 +297,43 @@ const areaIdOf = (value: unknown, path: string, collected: Collected): string =>
   return value;
 };
 
-/** The agent's lines of work. A line without an area goes to the area of its first thread that has one, and each thread belongs to one line at most. */
-const linesOf = (value: unknown, collected: Collected): Line[] => {
+/** Ids or titles a task lists, each one the day has and no earlier task lists. */
+const membersOf = (value: unknown, path: string, known: ReadonlySet<string>, seen: Map<string, string>, unknown: string): string[] => {
   if (value === undefined) return [];
-  if (!Array.isArray(value)) fail("lines", "is not a list of lines of work.");
-  const dayIds = dayThreadIds(collected);
-  const areas = new Map(collected.timeline.threads.items.map((thread) => [thread.id, thread.category]));
-  const seen = new Map<string, string>();
-  return value.map((entry, index) => {
-    const path = `lines[${index}]`;
-    const fields = fieldsOf(entry, path, ["name", "area", "threads"]);
-    const name = textOf(fields.name, `${path}.name`);
-    if (name.length > LINE_NAME_MAX_LENGTH) fail(`${path}.name`, `has ${name.length} characters; the limit is ${LINE_NAME_MAX_LENGTH}.`);
-    const threads = listOf(fields.threads, `${path}.threads`, (id, at) => {
-      if (typeof id !== "string" || !dayIds.has(id)) fail(at, "is not the id of one of the day's threads.");
-      const earlier = seen.get(id);
-      if (earlier !== undefined) fail(at, `is already in ${earlier}; a thread belongs to one line.`);
-      seen.set(id, path);
-      return id;
-    });
-    const area =
-      fields.area === undefined
-        ? (threads.map((id) => areas.get(id)).find((found) => found !== undefined && found !== null) ?? null)
-        : areaIdOf(fields.area, `${path}.area`, collected);
-    return { name, area, threads };
+  return listOf(value, path, (member, at) => {
+    if (typeof member !== "string" || !known.has(member)) fail(at, unknown);
+    const earlier = seen.get(member);
+    if (earlier !== undefined) fail(at, `is already in ${earlier}; it belongs to one task.`);
+    seen.set(member, at.slice(0, at.lastIndexOf(".")));
+    return member;
   });
 };
 
-/** The agent's areas for windows other than T3 Code's, by their exact titles. */
-const windowAreasOf = (value: unknown, collected: Collected): Map<string, string> => {
-  if (value === undefined) return new Map();
-  if (!isObject(value)) fail("areas", "is not an object of area ids by window title.");
+/** The agent's tasks, each in an area and with at least one of the day's threads or windows, and each thread and window in one task at most. */
+const tasksOf = (value: unknown, collected: Collected): Task[] => {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) fail("tasks", "is not a list of tasks.");
+  const threadIds = dayThreadIds(collected);
   const titles = ownTitles(dayWindow(collected.day), collected.sources);
-  return new Map(
-    Object.entries(value).map(([title, area]) => {
-      const path = `areas[${JSON.stringify(title)}]`;
-      if (!titles.has(title)) fail(path, "is not the exact title of one of the day's windows; T3 Code's windows follow their threads' lines.");
-      return [title, areaIdOf(area, path, collected)];
-    }),
-  );
+  const seenThreads = new Map<string, string>();
+  const seenWindows = new Map<string, string>();
+  return value.map((entry, index) => {
+    const path = `tasks[${index}]`;
+    const fields = fieldsOf(entry, path, ["name", "area", "threads", "windows"]);
+    const name = textOf(fields.name, `${path}.name`);
+    if (name.length > TASK_NAME_MAX_LENGTH) fail(`${path}.name`, `has ${name.length} characters; the limit is ${TASK_NAME_MAX_LENGTH}.`);
+    const area = areaIdOf(fields.area, `${path}.area`, collected);
+    const threads = membersOf(fields.threads, `${path}.threads`, threadIds, seenThreads, "is not the id of one of the day's threads.");
+    const windows = membersOf(
+      fields.windows,
+      `${path}.windows`,
+      titles,
+      seenWindows,
+      "is not the exact title of one of the day's windows; T3 Code's windows follow their threads.",
+    );
+    if (threads.length === 0 && windows.length === 0) fail(path, "has no threads and no windows; a task needs at least one.");
+    return { name, area, threads, windows };
+  });
 };
 
 /** The agent's moments, within the journal day, the earliest first. */
@@ -358,7 +357,7 @@ const momentsOf = (value: unknown, collected: Collected): KeyMoment[] => {
 };
 
 /**
- * Reads the agent's JSON and composes the day's report document from it, with the day collected again with the agent's corrections of areas, which the stored metrics then come from.
+ * Reads the agent's JSON and composes the day's report document from it, with the day collected again with its tasks' areas, which the stored metrics then come from.
  */
 export const composeDocument = (raw: string, collected: Collected): { readonly reportDocument: ReportDocument; readonly collected: Collected } => {
   let value: unknown;
@@ -367,17 +366,17 @@ export const composeDocument = (raw: string, collected: Collected): { readonly r
   } catch {
     throw new Error(`The report is not JSON. Pipe ${SHAPE}.`);
   }
-  const report = fieldsOf(value, "report", ["threads", "lines", "areas", "moments", "blocks"]);
+  const report = fieldsOf(value, "report", ["threads", "tasks", "moments", "blocks"]);
   const names = threadNames(report.threads, collected);
-  const lines = linesOf(report.lines, collected);
+  const tasks = tasksOf(report.tasks, collected);
   const corrections: Corrections = {
-    windows: windowAreasOf(report.areas, collected),
-    threads: new Map(lines.flatMap((line) => (line.area === null ? [] : line.threads.map((id): [string, string] => [id, line.area as string])))),
+    windows: new Map(tasks.flatMap((task) => task.windows.map((title): [string, string] => [title, task.area]))),
+    threads: new Map(tasks.flatMap((task) => task.threads.map((id): [string, string] => [id, task.area]))),
   };
   const moments = momentsOf(report.moments, collected);
   const corrected = buildCollected(dayWindow(collected.day), collected.sources, corrections);
   const parts = partsOf(report.blocks, corrected);
-  const blocks = composeBlocks(report.blocks, "blocks", { collected: corrected, names, lines, moments, parts });
+  const blocks = composeBlocks(report.blocks, "blocks", { collected: corrected, names, tasks, moments, parts });
   if (blocks.length === 0) fail("blocks", "make an empty report.");
   return { reportDocument: { version: REPORT_DOCUMENT_VERSION, blocks }, collected: corrected };
 };

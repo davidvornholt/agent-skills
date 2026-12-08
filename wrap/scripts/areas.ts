@@ -1,12 +1,12 @@
 // The areas the day's screen time and threads go to. The activity summary's rules give each window and T3 project an area. Collect corrects them by what a window showed, and the wrapping agent may correct them further: compose collects the day again with its corrections, so the metrics, the figures and the timeline agree.
 //
-// A T3 Code window whose title names a thread, "<project> / <thread title>", goes to that thread's project and area. A thread's area is the one the agent gave it, else the one the summary gives its project. Any other window goes to the area the agent gave its exact title. The summary's area totals are then worked out again by its own rounding (apportion in nix-config's bin/activity-digest): active time stays the same.
+// A T3 Code window whose title names a thread, "<project> / <thread title>", goes to that thread's project and area. A thread's area is the area of the agent's task that holds it, else the one the summary gives its project. Any other window goes to the area of the task that holds its exact title. The summary's area totals are then worked out again by its own rounding (apportion in nix-config's bin/activity-digest): active time stays the same.
 
 import { compareText } from "./compare.ts";
 import { type Interval, totalMs } from "./intervals.ts";
 import { parseSummary, type Summary, type SummaryCategory, type TimelinePiece, type WindowPiece } from "./metrics.ts";
 
-/** What the wrapping agent corrected: area ids by the exact title of a window other than T3 Code's, and by thread id. */
+/** The areas of the wrapping agent's tasks: area ids by the exact title of a window other than T3 Code's, and by thread id. */
 export type Corrections = { readonly windows: ReadonlyMap<string, string>; readonly threads: ReadonlyMap<string, string> };
 
 export const NO_CORRECTIONS: Corrections = { windows: new Map(), threads: new Map() };
@@ -62,7 +62,7 @@ const iso = (ms: number): string => new Date(ms).toISOString();
 /**
  * The thread a T3 Code window's title, "<project> / <thread title>", names: the day thread with the longest title that ends it, and of several with that title the one in the project the title begins with. undefined when that still leaves more than one, so the window keeps the area the rules gave it.
  */
-const threadIn = <T extends { readonly title: string; readonly project: string }>(title: string | null, threads: readonly T[]): T | undefined => {
+export const threadIn = <T extends { readonly title: string; readonly project: string }>(title: string | null, threads: readonly T[]): T | undefined => {
   if (title === null) return undefined;
   const named = threads.filter((thread) => thread.title !== "" && title.endsWith(` / ${thread.title}`));
   const longest = named.filter((thread) => thread.title.length === Math.max(...named.map((other) => other.title.length)));
@@ -74,7 +74,7 @@ const threadIn = <T extends { readonly title: string; readonly project: string }
   return found.length === 1 ? found[0] : undefined;
 };
 
-/** A thread's area: the one the agent gave it, else the one the summary gives its project. */
+/** A thread's area: its task's, else the one the summary gives its project. */
 export const threadArea = (
   thread: { readonly id: string; readonly project: string },
   categories: readonly SummaryCategory[],

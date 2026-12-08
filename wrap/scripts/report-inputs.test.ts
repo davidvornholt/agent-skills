@@ -18,8 +18,12 @@ test("builds the parts and lists of a day with all sources", () => {
       { id: "code", label: "Code" },
       { id: "admin", label: "Admin" },
     ],
-    // The redacted window and the moments with no window in front have no title to place.
-    unplacedWindows: [{ app: "org.example.Writer", title: "Garden plan - Writer", minutes: 70 }],
+    // The redacted windows, T3 Code's and the moments with no window in front have no title to put in a task.
+    windows: [
+      { app: "org.example.Writer", title: "Garden plan - Writer", area: null, minutes: 70 },
+      { app: "org.example.Mail", title: "Inbox - Mail", area: "mail", minutes: 22 },
+      { app: "org.example.Calculator", title: "Split the bill - Calculator", area: "mail", minutes: 1 },
+    ],
     parts: [
       {
         // The pull request at the start of the day and the run clipped to it come before the screen time, and lunch runs until the next part.
