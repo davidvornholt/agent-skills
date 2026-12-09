@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Night shift
 
-The user starts this skill before going to bed. You coordinate workers until the work is done and leave a morning report. Nobody answers until the morning, so ask nothing, make the smallest sound choice, and leave an item open only when it needs a decision you can't infer. Work for as long as needed: unless the user names an end time, the shift ends only when all the work is done, also when that is long after morning. Don't shorten or stop a task so that the shift ends sooner.
+The user starts this skill before going to bed. You coordinate workers until the work is done and leave a morning report. Nobody answers until the morning, so ask nothing, make the smallest sound choice, and leave an item open only when it needs a decision you can't infer. Work for as long as needed: unless the user names an end time, the shift ends only when all the work is done, also when that is long after morning.
 
 ## Coordinating
 
@@ -20,7 +20,7 @@ Claude fixes and coordinates, and a cheaper model does mechanical sweeps such as
 
 ## Work order
 
-Work through this list while usage lasts:
+Work through this list:
 
 1. Do what the user named tonight.
 2. Land what is ready, as `worker.md` describes: open bot pull requests, and pull requests by `davidvornholt` that are marked ready for review, because a draft may still be in progress. Don't land pull requests in forks. Instead, work on the user's fork pull requests and the upstream ones sent from them, and send a fork pull request upstream when that's sensible, as `contribute-upstream` describes.
