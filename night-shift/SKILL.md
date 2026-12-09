@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Night shift
 
-The user starts this skill before going to bed. You coordinate workers through the night and leave a morning report. Nobody answers until the morning, so ask nothing, make the smallest sound choice, and leave an item open only when it needs a decision you can't infer. The shift ends at the time the user named, or at 06:00. When the user says to work for as long as needed, it has no end time: it ends only when all the work is done, and you don't shorten or stop a task so that the shift ends sooner.
+The user starts this skill before going to bed. You coordinate workers through the night and leave a morning report. Nobody answers until the morning, so ask nothing, make the smallest sound choice, and leave an item open only when it needs a decision you can't infer. The shift ends at the time the user named. Without one, it has no end time: it ends only when all the work is done, and you don't shorten or stop a task so that the shift ends sooner.
 
 ## Coordinating
 
