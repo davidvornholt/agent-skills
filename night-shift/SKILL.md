@@ -26,8 +26,6 @@ Work through this list while usage lasts:
 2. Land what is ready, as `worker.md` describes: open bot pull requests, and pull requests by `davidvornholt` that are marked ready for review, because a draft may still be in progress. Don't land pull requests in forks. Instead, work on the user's fork pull requests and the upstream ones sent from them, and send a fork pull request upstream when that's sensible, as `contribute-upstream` describes.
 3. Resolve issues.
 
-When the list is done, the shift is done. Don't hunt for bugs in code that nobody reported a problem with: changes get a review before they land when they need one, and a fix for a bug nobody runs into adds code and risk for little.
-
 ## Super Productivity tasks
 
 Before starting a worker, look for a task that clearly plans its work. Once the worker has started, check the task off if the worker can finish it and nothing in it still needs the user, such as a decision or a step only they can take, and add the worker's thread link to the task's notes as `[<title>](t3-thread://v1/<childThreadId>)`. If the worker hands the task back unfinished, uncheck it, so it returns to the user's plan.
