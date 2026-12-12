@@ -13,7 +13,7 @@ Issues that `review-fix` files from a fork pull request go in the fork, with `gh
 
 Before sending, check the change against upstream's current default branch. If upstream fixed the problem or reworked the code in the meantime, close the fork pull request with a comment that names the upstream commit instead. To hold one back, say in a comment on it why and what it waits for, so that the next session doesn't check it again.
 
-Before branching, sync the fork with `gh repo sync <owner>/<fork>`, then branch from upstream's default branch. The fork's default branch only mirrors upstream. If upstream moves on before the upstream pull request is open, rebase onto it and run the checks again.
+Before branching, sync the fork's copy of upstream's default branch with `gh repo sync <owner>/<fork> -b <branch>`, then branch from upstream's default branch. Name the branch, because a fork can make a branch of its own its default, which syncing must not touch. If upstream moves on before the upstream pull request is open, rebase onto it and run the checks again.
 
 Write the upstream pull request in upstream's template, and follow its contribution guide, including the checks it asks for. Write as the user, in a friendly tone: open with a short greeting and say why the change matters, then fill in the template. Link the fork pull request as the review record. Say what changed since that review, such as a resolved conflict or code moved to pass a check. For a breaking change, say who is affected and what they should use instead.
 
