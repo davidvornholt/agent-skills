@@ -23,7 +23,7 @@ Claude fixes and coordinates, and a cheaper model does mechanical sweeps such as
 Work through this list:
 
 1. Do what the user named tonight.
-2. Land what is ready, as `worker.md` describes: open bot pull requests, and pull requests by `davidvornholt` that are marked ready for review, because a draft may still be in progress. Don't land pull requests in forks. Instead, work on the user's fork pull requests and the upstream ones sent from them, and send a fork pull request upstream when that's sensible, as `contribute-upstream` describes.
+2. Land what is ready, as `worker.md` describes: open bot pull requests, and pull requests by `davidvornholt` that are marked ready for review, because a draft may still be in progress. In a fork, land only pull requests into a branch that the fork's own instructions say it publishes, such as one that merges upstream's releases with the user's changes, because its other branches mirror upstream or go upstream. Work on the user's other fork pull requests and the upstream ones sent from them, and send a fork pull request upstream when that's sensible, as `contribute-upstream` describes.
 3. Resolve issues.
 
 ## Super Productivity tasks
