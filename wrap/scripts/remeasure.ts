@@ -12,8 +12,8 @@ import type { Sources } from "./sources.ts";
  */
 export const RAW_LOG_DAYS = 34;
 
-/** What Postlude holds for a day /wrap measured under an older version: its sources' coverage then, and the wrapping agent's corrections of areas. */
-export type StoredDay = { readonly coverage: readonly Coverage[]; readonly corrections: Corrections };
+/** What Postlude holds for a day /wrap measured under an older version: its sources' coverage then, the mail each mailbox sent, and the wrapping agent's corrections of areas. */
+export type StoredDay = { readonly coverage: readonly Coverage[]; readonly sentMails: ReadonlyMap<string, number | null>; readonly corrections: Corrections };
 
 /** The `postlude agent-area` commands remeasure needs. */
 export type Journal = {
@@ -43,10 +43,21 @@ export const worseSources = (before: readonly Coverage[], after: readonly Covera
   return [...new Set([...then.keys(), ...now.keys()])].filter((source) => RANK[now.get(source) ?? "missing"] < RANK[then.get(source) ?? "complete"]);
 };
 
+/**
+ * The sources that read worse now than when the day was stored and so would leave a figure unknown. A mailbox no longer read, such as one removed from pim, whose stored day sent no mail leaves none: its only figure is that count.
+ */
+export const lostSources = (stored: StoredDay, after: readonly Coverage[]): string[] => {
+  const now = new Set(after.map((coverage) => coverage.source));
+  return worseSources(stored.coverage, after).filter((source) => {
+    const mailbox = source.startsWith("mail:") ? source.slice("mail:".length) : null;
+    return mailbox === null || now.has(source) || stored.sentMails.get(mailbox) !== 0;
+  });
+};
+
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /**
- * Measures each outdated day within the activity log's reach again, oldest first, with the corrections stored with it, and replaces its metrics only when no source reads worse than when it was stored, so a source that has since gone, such as an old day's raw focus events, never turns known numbers into gaps.
+ * Measures each outdated day within the activity log's reach again, oldest first, with the corrections stored with it, and replaces its metrics only when no source reads worse than when it was stored (lostSources), so a source that has since gone, such as an old day's raw focus events, never turns known numbers into gaps.
  */
 export const remeasure = async (
   journal: Journal,
@@ -62,7 +73,7 @@ export const remeasure = async (
     try {
       const stored = await journal.stored(date);
       const dayMetrics = await measure(date, stored.corrections);
-      const worse = worseSources(stored.coverage, dayMetrics.coverage);
+      const worse = lostSources(stored, dayMetrics.coverage);
       if (worse.length > 0) {
         kept.push({ date, from, reason: `measuring it again would leave figures unknown, because these sources weren't read in full: ${worse.join(", ")}` });
         continue;
@@ -88,7 +99,7 @@ const areaMap = (value: unknown, path: string): Map<string, string> => {
   );
 };
 
-/** What `postlude agent-area get <date>` printed for a day: its stored coverage and corrections, or no corrections for a day stored before Postlude kept them. */
+/** What `postlude agent-area get <date>` printed for a day: its stored coverage, sent mail and corrections, or no corrections for a day stored before Postlude kept them. */
 export const storedDayOf = (raw: unknown): StoredDay => {
   if (!isRecord(raw) || !isRecord(raw.dayMetrics) || !Array.isArray(raw.dayMetrics.coverage)) throw new Error("Postlude holds no metrics for the day");
   const coverage = raw.dayMetrics.coverage.map((item): Coverage => {
@@ -97,11 +108,22 @@ export const storedDayOf = (raw: unknown): StoredDay => {
     }
     return { source: item.source, status: item.status };
   });
+  const sent = raw.dayMetrics.sentMails ?? [];
+  if (!Array.isArray(sent)) throw new Error("the stored sentMails is not a list");
+  const sentMails = new Map(
+    sent.map((item): [string, number | null] => {
+      if (!isRecord(item) || typeof item.mailbox !== "string" || !(typeof item.count === "number" || item.count === null)) {
+        throw new Error("the stored sentMails is not a list of mailboxes and counts");
+      }
+      return [item.mailbox, item.count];
+    }),
+  );
   const corrections = raw.areaCorrections;
-  if (corrections === null || corrections === undefined) return { coverage, corrections: { threads: new Map(), windows: new Map() } };
+  if (corrections === null || corrections === undefined) return { coverage, sentMails, corrections: { threads: new Map(), windows: new Map() } };
   if (!isRecord(corrections)) throw new Error("the stored areaCorrections is not an object");
   return {
     coverage,
+    sentMails,
     corrections: { threads: areaMap(corrections.threads, "areaCorrections.threads"), windows: areaMap(corrections.windows, "areaCorrections.windows") },
   };
 };
