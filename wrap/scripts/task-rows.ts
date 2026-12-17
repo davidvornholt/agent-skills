@@ -1,6 +1,6 @@
 // The timeline's rows of tasks: one group per area, and a row in it for each task of the day. A task is what the wrapping agent named from the day's threads and windows, such as "French exam" from a thread about the exam and the windows the user studied in. Each row draws the user's own screen time on the task and, apart from it, what agents did for it: their runs and the user's prompts.
 //
-// The user's screen time goes to a row window by window: a T3 Code window that shows a thread (areas.ts) to the row of that thread, and any other window to the task the agent gave its exact title. Time in an area that no row takes, such as a window in no task or T3 Code with no thread open, goes to the area's last row, "Other", so an area's rows add up to the area's time. Time in no area has no such row, because no heading gives it a total. Each row lists what was in front in it over the day, so a card says what even an Other row's time went to.
+// The user's screen time goes to a row window by window: a T3 Code window that shows a thread (areas.ts) to the row of that thread, and any other window to the task the agent gave its name (windowName). Time in an area that no row takes, such as a window in no task or T3 Code with no thread open, goes to the area's last row, "Other", so an area's rows add up to the area's time. Time in no area has no such row, because no heading gives it a total. Each row lists what was in front in it over the day, so a card says what even an Other row's time went to.
 
 import { apportion } from "./areas.ts";
 import { compareText } from "./compare.ts";
@@ -25,7 +25,7 @@ export const THREADS_PER_AREA = 5;
 /** The row of an area that holds its time and threads no other row takes. */
 export const OTHER_ROW = "Other";
 
-/** A task the agent named: an area id, the threads that served it by id, and the user's own windows by their exact titles. */
+/** A task the agent named: an area id, the threads that served it by id, and the user's own windows by their names (windowName). */
 export type Task = { readonly name: string; readonly area: string; readonly threads: readonly string[]; readonly windows: readonly string[] };
 
 const iso = (ms: number): string => toBerlinIso(ms);
@@ -170,7 +170,8 @@ export const areaGroups = (
     // The key of the row a segment goes to: a task's index, a thread's id, "threads" for a thread of the last row, or "rest" for the area's other time.
     const keyOf = (segment: Segment): number | string => {
       const shown = segment.thread?.id ?? null;
-      const task = shown === null ? (segment.title === null ? undefined : taskOfWindow.get(segment.title)) : taskOfThread.get(shown);
+      const name = segment.title ?? segment.app;
+      const task = shown === null ? (name === null ? undefined : taskOfWindow.get(name)) : taskOfThread.get(shown);
       if (task !== undefined) return inArea.includes(task) ? task : "rest";
       if (shown !== null && own.some((thread) => thread.id === shown)) return shown;
       return rest.some((thread) => thread.id === shown) ? "threads" : "rest";

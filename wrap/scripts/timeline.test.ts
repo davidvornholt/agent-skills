@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { appName } from "./areas.ts";
 import type { WindowPiece } from "./metrics.ts";
 import type { T3DayThread } from "./sources.ts";
 import { sources, summary, WINDOW } from "./testing/fixtures.ts";
 import {
-  appName,
   buildParts,
   buildTimeline,
   DAY_WINDOW_MIN_MINUTES,
@@ -74,13 +74,14 @@ describe("listed windows", () => {
   const window = (start: string, end: string, app: string | null, title: string | null): WindowPiece => ({ start: at(start), end: at(end), app, title });
   const pieces = [{ ...piece("09:00", "10:00"), category: null }, piece("10:00", "11:00")];
 
-  test("add up the time each of the user's own windows was in front, with the area most of it went to, and leave out T3 Code's, redacted and untitled ones", () => {
+  test("add up the time each of the user's own windows was in front by its name, with the area most of it went to, and leave out T3 Code's and redacted ones", () => {
     expect(
       listedWindows(
         [
           window("09:00", "09:10", "org.example.Notes", "Seed list"),
           window("09:10", "09:20", "t3code", "postlude / Fix the parser"),
           window("09:20", "09:30", "org.example.Browser", "<redacted>"),
+          // A program in the Windows VM, whose log records no titles, goes by its app.
           window("09:30", "09:40", "accounts.exe", null),
           // Ten minutes in no area and thirty in an area.
           window("09:50", "10:30", "org.example.Notes", "Seed list"),
@@ -91,8 +92,9 @@ describe("listed windows", () => {
         pieces,
       ),
     ).toEqual([
-      { app: "org.example.Notes", title: "Seed list", area: "code", minutes: 50 },
-      { app: "org.example.Browser", title: "Shop", area: null, minutes: 9 },
+      { app: "org.example.Notes", name: "Seed list", area: "code", minutes: 50 },
+      { app: "accounts.exe", name: "Accounts", area: null, minutes: 10 },
+      { app: "org.example.Browser", name: "Shop", area: null, minutes: 9 },
     ]);
   });
 
@@ -103,9 +105,9 @@ describe("listed windows", () => {
     });
     const listed = listedWindows(many, pieces);
     expect(listed).toHaveLength(DAY_WINDOWS);
-    expect(listed[0]?.title).toBe(`Page ${DAY_WINDOWS + 1}`);
+    expect(listed[0]?.name).toBe(`Page ${DAY_WINDOWS + 1}`);
     // The first was in front for less than a minute.
-    expect(listed.map((entry) => entry.title)).not.toContain("Page 0");
+    expect(listed.map((entry) => entry.name)).not.toContain("Page 0");
   });
 });
 

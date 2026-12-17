@@ -1,13 +1,13 @@
 // The areas the day's screen time and threads go to. The activity summary's rules give each window and T3 project an area. Collect corrects them by what a window showed, and the wrapping agent may correct them further: compose collects the day again with its corrections, so the metrics, the figures and the timeline agree.
 //
-// A T3 Code window that shows a thread (shownThread) goes to that thread's project and area. A thread's area is the area of the agent's task that holds it, else the one the summary gives its project. Any other window goes to the area of the task that holds its exact title. The summary's area totals are then worked out again by its own rounding (apportion in nix-config's bin/activity-digest): active time stays the same.
+// A T3 Code window that shows a thread (shownThread) goes to that thread's project and area. A thread's area is the area of the agent's task that holds it, else the one the summary gives its project. Any other window goes to the area of the task that holds its name (windowName). The summary's area totals are then worked out again by its own rounding (apportion in nix-config's bin/activity-digest): active time stays the same.
 
 import { compareText } from "./compare.ts";
 import { type Interval, totalMs } from "./intervals.ts";
 import { parseSummary, type Summary, type SummaryCategory, type TimelinePiece, type WindowPiece } from "./metrics.ts";
 import type { T3Author } from "./sources.ts";
 
-/** The areas of the wrapping agent's tasks: area ids by the exact title of a window other than T3 Code's, and by thread id. */
+/** The areas of the wrapping agent's tasks: area ids by the name (windowName) of a window other than T3 Code's, and by thread id. */
 export type Corrections = { readonly windows: ReadonlyMap<string, string>; readonly threads: ReadonlyMap<string, string> };
 
 export const NO_CORRECTIONS: Corrections = { windows: new Map(), threads: new Map() };
@@ -18,6 +18,28 @@ const T3_TITLE = /^T3 Code( \(Beta\))?$/i;
 
 export const isT3Window = ({ app, title }: { readonly app: string | null; readonly title: string | null }): boolean =>
   T3_APP.test(app ?? "") || T3_TITLE.test(title ?? "");
+
+export const T3_APP_NAME = "T3 Code";
+
+/**
+ * An app as people say it: the last part of a reverse-DNS app id, a Windows program without ".exe", with a capital letter where the id has none or only capitals, such as "Mail" for org.example.Mail and "Winword" for WINWORD.EXE.
+ */
+export const appName = (app: string): string => {
+  if (isT3Window({ app, title: null })) return T3_APP_NAME;
+  const program = /\.exe$/i.test(app);
+  const name = (program ? app.slice(0, -".exe".length) : (app.split(".").at(-1) ?? app)).replace(/[-_]+/g, " ").trim();
+  if (name === "") return app;
+  const plain = name === name.toLowerCase() || name === name.toUpperCase() ? name.toLowerCase() : name;
+  return plain.charAt(0).toUpperCase() + plain.slice(1);
+};
+
+/**
+ * The name a task lists a window by: its title, or for a window without one, such as a program in the Windows VM, whose log records no titles, its app as people say it (appName). null for a window with neither.
+ */
+export const windowName = ({ app, title }: { readonly app: string | null; readonly title: string | null }): string | null => {
+  if (title !== null && title.trim() !== "") return title;
+  return app === null || app.trim() === "" ? null : appName(app);
+};
 
 /** The title of the thread a T3 Code window's title, "<project> / <thread title>", names, whether or not it is one of the day's, or null for a window titled only "T3 Code". */
 export const namedThreadTitle = (window: { readonly title: string | null }): string | null => {
@@ -120,7 +142,8 @@ export const correctedSummary = (raw: unknown, day: string, threads: readonly (S
       const thread = shownThread(window, threads);
       return thread === undefined ? null : { category: threadArea(thread, summary.categories, corrections), project: thread.project };
     }
-    const area = window.title === null ? undefined : corrections.windows.get(window.title);
+    const name = windowName(window);
+    const area = name === null ? undefined : corrections.windows.get(name);
     return area === undefined ? null : { category: area };
   };
   const assigned = summary.windows.flatMap((window) => {
