@@ -16,7 +16,7 @@ import {
 } from "./report-document.ts";
 import { type KeyMoment, timelineBlock } from "./report-timeline.ts";
 import type { Task } from "./task-rows.ts";
-import { ownTitles } from "./timeline.ts";
+import { ownWindowNames } from "./timeline.ts";
 
 /** Part titles, task names and moment labels stay short, because the timeline shows them. */
 export const PART_TITLE_MAX_LENGTH = 60;
@@ -25,7 +25,7 @@ export const MOMENT_LABEL_MAX_LENGTH = 40;
 export const MOMENTS_MAX = 12;
 
 const SHAPE =
-  '{"threads": {"<thread id>": "<name>"}, "tasks": [{"name": "...", "area": "<area id>", "threads": ["<thread id>"], "windows": ["<window title>"]}], "moments": [{"at": "<instant>", "label": "..."}], "blocks": [<block>, ...]}';
+  '{"threads": {"<thread id>": "<name>"}, "tasks": [{"name": "...", "area": "<area id>", "threads": ["<thread id>"], "windows": ["<window name>"]}], "moments": [{"at": "<instant>", "label": "..."}], "blocks": [<block>, ...]}';
 
 const DATA = { tiles, figures, leadTimes, appointments, pullRequests, openThreads, trackedTasks, sources, kontor } as const satisfies Record<
   string,
@@ -316,7 +316,7 @@ const tasksOf = (value: unknown, collected: Collected): Task[] => {
   if (value === undefined) return [];
   if (!Array.isArray(value)) fail("tasks", "is not a list of tasks.");
   const threadIds = dayThreadIds(collected);
-  const titles = ownTitles(dayWindow(collected.day), collected.sources);
+  const windowNames = ownWindowNames(dayWindow(collected.day), collected.sources);
   const seenThreads = new Map<string, string>();
   const seenWindows = new Map<string, string>();
   return value.map((entry, index) => {
@@ -329,9 +329,9 @@ const tasksOf = (value: unknown, collected: Collected): Task[] => {
     const windows = membersOf(
       fields.windows,
       `${path}.windows`,
-      titles,
+      windowNames,
       seenWindows,
-      "is not the exact title of one of the day's windows; T3 Code's windows follow their threads.",
+      "is not the name of one of the day's windows as reportInputs.windows lists it; T3 Code's windows follow their threads.",
     );
     if (threads.length === 0 && windows.length === 0) fail(path, "has no threads and no windows; a task needs at least one.");
     return { name, area, threads, windows };

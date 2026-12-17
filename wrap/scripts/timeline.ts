@@ -2,7 +2,18 @@
 //
 // A part starts as a stretch of the user's screen time: the timeline's pieces joined across gaps shorter than PART_GAP_MINUTES. A stretch with less than PART_MIN_MINUTES of screen time joins the stretch before it, or the one after it when it comes first, so a short check at night doesn't need lines of its own. Things that happened, such as a landed pull request, a prompt or an agent's run, belong to the part whose bound holds them: from the start of its stretch to the start of the next one, the first part from the start of the journal day, and the last part to its end. A part's printed time range covers its screen time and everything placed in it, so it can begin before its stretch and end after it, except what agents did outside the user's day (`Timeline.userDay`).
 
-import { areaWithin, type Corrections, isT3Window, NO_CORRECTIONS, namedThreadTitle, shownThread, threadArea } from "./areas.ts";
+import {
+  appName,
+  areaWithin,
+  type Corrections,
+  isT3Window,
+  NO_CORRECTIONS,
+  namedThreadTitle,
+  shownThread,
+  T3_APP_NAME,
+  threadArea,
+  windowName,
+} from "./areas.ts";
 import { compareText } from "./compare.ts";
 import { type DayWindow, toBerlinClock, toBerlinIso } from "./day.ts";
 import { clip, type Interval, joinGaps, subtract, totalMinutes, totalMs, union } from "./intervals.ts";
@@ -49,8 +60,6 @@ export type ShownThreadRef = { readonly id: string | null; readonly title: strin
 
 /** A stretch in which a window was in front: its app, by the name people say, or null where the summary couldn't name it, its title where it is one of the user's own windows, not T3 Code's, and for a T3 Code window, whose app is always T3_APP_NAME, the thread it shows, or null where its title names none. */
 export type ScreenWindow = Interval & { readonly app: string | null; readonly title: string | null; readonly thread: ShownThreadRef | null };
-
-export const T3_APP_NAME = "T3 Code";
 
 /** A sent mail. The report's timeline shows its subject on hover. */
 export type SentMail = { readonly at: number; readonly mailbox: string; readonly subject: string };
@@ -138,24 +147,17 @@ const usableSummary = (window: DayWindow, sources: Sources): Summary | null => {
 export const dayWindows = (window: DayWindow, sources: Sources): WindowPiece[] =>
   clipped(usableSummary(window, sources)?.windows ?? [], windowInterval(window));
 
-/**
- * An app as people say it: the last part of a reverse-DNS app id, a Windows program without ".exe", with a capital letter where the id has none or only capitals, such as "Mail" for org.example.Mail and "Winword" for WINWORD.EXE.
- */
-export const appName = (app: string): string => {
-  if (isT3Window({ app, title: null })) return T3_APP_NAME;
-  const program = /\.exe$/i.test(app);
-  const name = (program ? app.slice(0, -".exe".length) : (app.split(".").at(-1) ?? app)).replace(/[-_]+/g, " ").trim();
-  if (name === "") return app;
-  const plain = name === name.toLowerCase() || name === name.toUpperCase() ? name.toLowerCase() : name;
-  return plain.charAt(0).toUpperCase() + plain.slice(1);
-};
-
 const ownWindow = (piece: WindowPiece): boolean =>
   (piece.app !== null || piece.title !== null) && piece.app !== REDACTED && piece.title !== REDACTED && !isT3Window(piece);
 
-/** The titles of the user's own windows on the day, which the wrapping agent may move to another area. */
-export const ownTitles = (window: DayWindow, sources: Sources): Set<string> =>
-  new Set(dayWindows(window, sources).flatMap((piece) => (piece.title !== null && ownWindow(piece) ? [piece.title] : [])));
+/** The names (windowName) of the user's own windows on the day, which the wrapping agent may move to another area. */
+export const ownWindowNames = (window: DayWindow, sources: Sources): Set<string> =>
+  new Set(
+    dayWindows(window, sources).flatMap((piece) => {
+      const name = windowName(piece);
+      return name !== null && ownWindow(piece) ? [name] : [];
+    }),
+  );
 
 /** Text that names something, or null for none or only white space, which the report can't show. */
 const named = (text: string | null): string | null => (text === null || text.trim() === "" ? null : text);
@@ -295,24 +297,25 @@ export const splitTime = (pieces: readonly Interval[], paused: readonly Interval
   };
 };
 
-export type ListedWindow = { readonly app: string | null; readonly title: string; readonly area: string | null; readonly minutes: number };
+export type ListedWindow = { readonly app: string | null; readonly name: string; readonly area: string | null; readonly minutes: number };
 
-/** The user's own windows with a title, by the time they were in front on the day, with the area most of it went to. */
+/** The user's own windows by their names (windowName), by the time they were in front on the day, with the area most of it went to. */
 export const listedWindows = (windows: readonly WindowPiece[], pieces: readonly TimelinePiece[]): ListedWindow[] => {
-  const byWindow = new Map<string, { app: string | null; title: string; intervals: Interval[] }>();
+  const byWindow = new Map<string, { app: string | null; name: string; intervals: Interval[] }>();
   for (const piece of windows) {
-    if (piece.title === null || !ownWindow(piece)) continue;
-    const key = JSON.stringify([piece.app, piece.title]);
-    const entry = byWindow.get(key) ?? { app: piece.app, title: piece.title, intervals: [] };
+    const name = windowName(piece);
+    if (name === null || !ownWindow(piece)) continue;
+    const key = JSON.stringify([piece.app, name]);
+    const entry = byWindow.get(key) ?? { app: piece.app, name, intervals: [] };
     byWindow.set(key, entry);
     entry.intervals.push(piece);
   }
   return [...byWindow.values()]
     .map((entry) => ({ ...entry, ms: totalMs(entry.intervals) }))
     .filter((entry) => entry.ms >= DAY_WINDOW_MIN_MINUTES * 60_000)
-    .toSorted((a, b) => b.ms - a.ms || compareText(a.app ?? "", b.app ?? "") || compareText(a.title, b.title))
+    .toSorted((a, b) => b.ms - a.ms || compareText(a.app ?? "", b.app ?? "") || compareText(a.name, b.name))
     .slice(0, DAY_WINDOWS)
-    .map(({ app, title, intervals, ms }) => ({ app, title, area: areaWithin(pieces, intervals), minutes: minutes(ms) }));
+    .map(({ app, name, intervals, ms }) => ({ app, name, area: areaWithin(pieces, intervals), minutes: minutes(ms) }));
 };
 
 const partWindows = (windows: readonly WindowPiece[], pieces: readonly TimelinePiece[], bound: Interval): DayPart["windows"] => {

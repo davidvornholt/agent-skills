@@ -2,12 +2,13 @@
 //
 // A stretch starts at a piece of the timeline and takes in each later piece of the same area that starts less than SWITCH_GRACE_MINUTES after the stretch's current end, with whatever lies between: switches too short to draw. Time in no area makes stretches the same way, so the stretches never overlap and show the day in the order it went.
 
+import { T3_APP_NAME } from "./areas.ts";
 import { compareText } from "./compare.ts";
 import { toBerlinIso } from "./day.ts";
 import { clip, type Interval, joinGaps, subtract, totalMs } from "./intervals.ts";
 import type { TimelinePiece } from "./metrics.ts";
 import { type Front, IN_FRONT_PER_LIST, type InFront, label, type ScreenMark, type TimelineRow } from "./report-document.ts";
-import { projectLabel, type ScreenWindow, T3_APP_NAME, type Timeline, threadTitle } from "./timeline.ts";
+import { projectLabel, type ScreenWindow, type Timeline, threadTitle } from "./timeline.ts";
 
 /** A stretch passes over a switch away shorter than this. */
 export const SWITCH_GRACE_MINUTES = 2;
