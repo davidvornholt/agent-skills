@@ -41,3 +41,6 @@ Don't hard-wrap Markdown prose.
 Simplify by removing decisions and branches rather than compressing sentences, and before adding a rule, check whether changing an existing one would do. Give the reason for a rule that isn't obvious, and state each fact once. Keep history and status in PRs and issues, and cut documentation in the same change that makes it stale.
 
 ## Project-specific rules
+
+- Run `bun run check` after any change.
+- The wrap skill's metric definitions and their versioning rule are in `wrap/scripts/metrics.ts`, and how areas are corrected in `wrap/scripts/areas.ts`. The report document's schema is Postlude's, in `apps/web/src/features/journal/schemas/day-report-*.ts`, which `wrap/scripts/report-document.ts` mirrors. A new kind of block needs Postlude to draw it first; a new data block is a function in `wrap/scripts/report-blocks.ts` and a name in `wrap/scripts/compose.ts`.

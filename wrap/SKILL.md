@@ -99,9 +99,3 @@ Blocks:
 - `{"use": "<name>", "heading": "...", "collapsed": true}` places a block compose builds from the collected data, in a section of its own when it has a heading: `tiles`, `timeline` (always shown), `figures`, `leadTimes`, `appointments`, `pullRequests`, `openThreads`, `trackedTasks`, `sources`, and `kontor` (a warning only when the bank connection needs an approval). Take any number you write from the collected data rather than computing it.
 
 A `<text>` is a string or a list of spans: strings, `{"emphasis": "..."}`, `{"code": "..."}` and `{"link": "...", "href": "https://..."}`. `<paragraphs>` is a string split at its blank lines, or a list of texts. There is no Markdown or HTML.
-
-## Changing the metrics or report
-
-The definitions and their versioning rule are in `scripts/metrics.ts`, and how areas are corrected in `scripts/areas.ts`. The report document's schema is Postlude's, in `apps/web/src/features/journal/schemas/day-report-*.ts`, and `scripts/report-document.ts` mirrors its types. A new kind of block needs Postlude to draw it first; a new data block is a function in `scripts/report-blocks.ts` and a name in `scripts/compose.ts`.
-
-Run `bun run check` from the repository root after any change.

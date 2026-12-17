@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { computeDayMetrics, METRICS_VERSION, parseSummary } from "./metrics.ts";
+import { computeDayMetrics, METRICS_VERSION, parseSummary, SUMMARY_VERSION } from "./metrics.ts";
 import type { Sources } from "./sources.ts";
 import { DAY, event, sources, summary, WINDOW } from "./testing/fixtures.ts";
 
@@ -73,28 +73,7 @@ test("unreachable sources become missing coverage and null numbers, never zero",
 describe("activity", () => {
   test("rejects a summary of another version or day instead of guessing", () => {
     expect(() => parseSummary({ ...summary, summaryVersion: 1 }, DAY)).toThrow(/summaryVersion 1/);
-    // A host whose activity-digest predates the Windows split.
-    expect(() => parseSummary({ ...summary, summaryVersion: 2 }, DAY)).toThrow(/summaryVersion 2/);
-    // A host whose activity-digest predates counting game controller input.
-    expect(() => parseSummary({ ...summary, summaryVersion: 3 }, DAY)).toThrow(/summaryVersion 3/);
-    // A host whose activity-digest predates sorting browser pages and documents.
-    expect(() => parseSummary({ ...summary, summaryVersion: 4 }, DAY)).toThrow(/summaryVersion 4/);
-    // A host whose activity-digest still calls a running day partial over snapshot lag.
-    expect(() => parseSummary({ ...summary, summaryVersion: 5 }, DAY)).toThrow(/summaryVersion 5/);
-    // A host whose activity-digest predates counting Windows used at the desk.
-    expect(() => parseSummary({ ...summary, summaryVersion: 6 }, DAY)).toThrow(/summaryVersion 6/);
-    // A host whose activity-digest predates the wider Learning category.
-    expect(() => parseSummary({ ...summary, summaryVersion: 7 }, DAY)).toThrow(/summaryVersion 7/);
-    // A host whose activity-digest predates the timeline by category and T3 project.
-    expect(() => parseSummary({ ...summary, summaryVersion: 8 }, DAY)).toThrow(/summaryVersion 8/);
-    // A host whose activity-digest predates window titles.
-    expect(() => parseSummary({ ...summary, summaryVersion: 9 }, DAY)).toThrow(/summaryVersion 9/);
-    // A host whose activity-digest predates pausing the activity log.
-    expect(() => parseSummary({ ...summary, summaryVersion: 10 }, DAY)).toThrow(/summaryVersion 10/);
-    // A host whose activity-digest still gives the focus figures.
-    expect(() => parseSummary({ ...summary, summaryVersion: 12 }, DAY)).toThrow(/summaryVersion 12/);
-    // A host whose activity-digest has no Volunteering area yet.
-    expect(() => parseSummary({ ...summary, summaryVersion: 13 }, DAY)).toThrow(/summaryVersion 13/);
+    expect(() => parseSummary({ ...summary, summaryVersion: SUMMARY_VERSION - 1 }, DAY)).toThrow(`summaryVersion ${SUMMARY_VERSION - 1}`);
     expect(() => parseSummary(summary, "2026-10-28")).toThrow(/not 2026-10-28/);
     const { dayMetrics, problems } = metrics({ summary: { ok: true, value: { ...summary, summaryVersion: 1 } } });
     expect(dayMetrics.activeMinutes).toBeNull();
