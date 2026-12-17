@@ -213,6 +213,16 @@ describe("the agent's tasks and moments", () => {
     ]);
   });
 
+  test("move a window without a title, such as a program in the Windows VM, by its app, as reportInputs.windows names it", () => {
+    const { collected: day, reportDocument } = corrected({ tasks: [{ name: "Accounts", area: "mail", windows: ["Accounts"] }] });
+    expect(day.dayMetrics.categories).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: "admin", minutes: 7 }), expect.objectContaining({ id: "mail", minutes: 83 })]),
+    );
+    const timeline = reportDocument.blocks[1];
+    const mail = timeline?.kind === "timeline" ? timeline.groups.find((group) => group.title === "Mail") : undefined;
+    expect(mail?.rows.find((row) => row.label === "Accounts")?.total).toEqual({ minutes: 60 });
+  });
+
   test("give a task's threads the task's area", () => {
     const { collected: day } = corrected({ tasks: [{ name: "Release", area: "admin", threads: ["t-night", "t-deploy"] }] });
     expect(day.timeline.threads.items.map((thread) => [thread.id, thread.category])).toEqual([
@@ -335,7 +345,7 @@ describe("the agent's tasks and moments", () => {
     refuses({ tasks: [{ name: "X", area: "code" }] }, "tasks[0]: has no threads and no windows; a task needs at least one.");
     refuses({ tasks: [{ name: "X", area: "code", threads: [], windows: [] }] }, "tasks[0]: has no threads and no windows; a task needs at least one.");
     refuses({ tasks: [{ name: "X", area: "code", threads: "t-docs" }] }, "tasks[0].threads: is not a list.");
-    refuses({ tasks: [{ name: "X", area: "admin", windows: ["Garden plan"] }] }, "tasks[0].windows[0]: is not the exact title of one of the day's windows");
+    refuses({ tasks: [{ name: "X", area: "admin", windows: ["Garden plan"] }] }, "tasks[0].windows[0]: is not the name of one of the day's windows");
     refuses({ tasks: [{ name: "X", area: "code", windows: ["T3 Code (Beta)"] }] }, "T3 Code's windows follow their threads.");
     refuses({ moments: [{ at: "2026-10-30T04:00+01:00", label: "Late" }] }, "moments[0].at: is not an instant within the journal day");
     refuses({ moments: [{ at: "09:30", label: "Early" }] }, "moments[0].at: is not an instant within the journal day");

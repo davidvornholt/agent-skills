@@ -49,7 +49,7 @@ A journal day runs from 04:00 to 04:00 Europe/Berlin. You write the day's report
 ```json
 {
   "threads": {"<thread id>": "<name>"},
-  "tasks": [{"name": "<task>", "area": "<area id>", "threads": ["<thread id>"], "windows": ["<exact window title>"]}],
+  "tasks": [{"name": "<task>", "area": "<area id>", "threads": ["<thread id>"], "windows": ["<window name>"]}],
   "moments": [{"at": "2026-10-29T14:05+01:00", "label": "<at most 40 characters>"}],
   "blocks": [
     {"kind": "paragraph", "text": "<paragraph>\n\n<paragraph>"},
@@ -81,7 +81,7 @@ What to write:
 
 What shapes the timeline:
 
-- `tasks` are what the user worked on during the day, such as "Plan the garden" or "Release the parser", each a row under its area on the timeline. A row draws when the user was on the task's windows and when agents worked on its threads, and its number is the user's own screen time on it, so the user sees what their time went to. Take your time over them: read the windows and conversations and group everything that served one goal into one task, across apps and threads, and give each task the area its work belongs to (`reportInputs.areas` lists them), even when the rules put its windows or its threads' project elsewhere, such as a clothing question asked in the school repository. `reportInputs.windows` lists the user's own windows by exact title with the area the rules gave them and their minutes; put every window with a few minutes that belongs to something the user did in a task, and every thread in one. A thread's T3 Code windows follow it, so tasks list only other windows. A window or thread belongs to one task. When `reportInputs.areas` is empty, leave out `tasks`.
+- `tasks` are what the user worked on during the day, such as "Plan the garden" or "Release the parser", each a row under its area on the timeline. A row draws when the user was on the task's windows and when agents worked on its threads, and its number is the user's own screen time on it, so the user sees what their time went to. Take your time over them: read the windows and conversations and group everything that served one goal into one task, across apps and threads, and give each task the area its work belongs to (`reportInputs.areas` lists them), even when the rules put its windows or its threads' project elsewhere, such as a clothing question asked in the school repository. `reportInputs.windows` lists the user's own windows by `name`, their exact title or, for a window without one such as a program in the Windows VM, its app, with the area the rules gave them and their minutes; put every window with a few minutes that belongs to something the user did in a task, and every thread in one. A thread's T3 Code windows follow it, so tasks list only other windows. A window or thread belongs to one task. When `reportInputs.areas` is empty, leave out `tasks`.
 - `threads` names threads whose T3 titles are unclear; your text and the timeline use the names.
 - `moments` marks up to 12 turning points on the timeline, such as a decision, a launch, a result or an appointment that mattered, labelled so the user finds them at a glance.
 
