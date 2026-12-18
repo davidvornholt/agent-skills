@@ -20,7 +20,6 @@ Other upkeep threads and the user's own sessions run on this machine at the same
 - Change a main checkout in `~/dev` only with `git pull --ff-only`, and pull it after landing a change that runs from it, such as a skill.
 - Stop only processes and containers you started, and never free a port someone else holds. Don't use a `pkill -f` pattern that matches your own command line.
 - Run commands that open ports through `scripts/isolated.sh`, or `scripts/isolated-podman.sh` when they manage containers. Run full gates and browser suites under `flock /tmp/upkeep-heavy-gate.lock`, and give tests that need a database one from `scripts/disposable-pg.sh`.
-- Don't run `rebuild`, because it can restart T3 Code and interrupt other threads. The timer runs it once no thread is working.
 
 ## When you finish
 
