@@ -6,7 +6,7 @@
 // - missing: the source was unreachable, and its numbers are null.
 //
 // Definitions:
-// - Activity numbers and categories are copied from the activity summary. They are null when the summary is unavailable or every host is missing. They include the time David uses the Windows VM directly at the desk, not only while it is streamed, and leave out the time he paused the activity log. Learning counts school subjects, their topics and school course pages. The summary files `~/dev/life` and every repository under an area, and the categories follow areas.ts: a T3 Code window that names a thread, or one titled only "T3 Code" where the user writes a new thread's first prompt, counts for that thread's area, and the wrapping agent may move threads and other windows to another area, after which the summary's rounding applies again. Volunteering takes FESK's and CG-BiBi's repositories and windows, and Work takes Atrium's.
+// - Activity numbers and categories are copied from the activity summary. They are null when the summary is unavailable or every host is missing. They include the time David uses the Windows VM directly at the desk, not only while it is streamed, and leave out the time he paused the activity log. Learning counts school subjects, their topics and school course pages. The summary files `~/dev/life` and every repository under an area, and the categories follow areas.ts: a T3 Code window that names a thread, or one titled only "T3 Code" where the user writes a new thread's first prompt, counts for that thread's area, and the wrapping agent may move threads and other windows to another area, after which the summary's rounding applies again. Volunteering takes FESK's and CG-BiBi's repositories and windows, Work takes Atrium's, and Journal takes the time in Postlude, while developing it counts as Side projects.
 // - offComputerMinutes: all time tracked in Super Productivity on the day. Despite the name, the user tracks time at the computer there too. Only tasks without subtasks count, because a parent's tracked time is the sum of its subtasks'. SP files time under its own date keys, which follow its "start of next day" setting rather than the 04:00 journal boundary.
 // - appointmentMinutes: the union of all timed calendar events, clipped to the journal day, so overlapping events count once. All-day events, cancelled events, and meetings the account's own attendee entry declined don't count. A meeting whose answer couldn't be read is left out, and its calendar is partial.
 // - appointmentOffScreenMinutes: the part of that union outside the summary's activeIntervals and pausedIntervals, because a pause says nothing about where David was. It needs every activity host complete, because screen time on a host that wasn't fully read would count as off screen.
@@ -18,8 +18,8 @@ import type { DayWindow } from "./day.ts";
 import { clip, type Interval, subtract, totalMinutes, union } from "./intervals.ts";
 import type { CalendarEvent, Reading, SentMailData, Sources, SpData } from "./sources.ts";
 
-export const METRICS_VERSION = 11;
-export const SUMMARY_VERSION = 14;
+export const METRICS_VERSION = 12;
+export const SUMMARY_VERSION = 15;
 
 export type CoverageStatus = "complete" | "partial" | "missing";
 export type Coverage = { readonly source: string; readonly status: CoverageStatus };
