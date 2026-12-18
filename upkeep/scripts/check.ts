@@ -170,7 +170,7 @@ const machine = (): Machine => {
       startThread(
         "Upkeep: rebuild failed",
         "opus",
-        `Follow ${WORKER} for ${NIX_CONFIG_REPOSITORY}. The upkeep check couldn't build or switch this machine to nix-config's main at ${commit}; the output is in ${REBUILD_LOG}. Find the cause and fix it on main. The check switches again once main moves and nothing runs.`,
+        `Follow ${WORKER} for ${NIX_CONFIG_REPOSITORY}. Upkeep's timer couldn't build or switch this machine to nix-config's main at ${commit}; the output is in ${REBUILD_LOG}. Find the cause and fix it on main. The timer switches again once main moves and nothing runs.`,
       ),
   };
 };

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  ABANDONED_DRAFT_MS,
   emptyState,
   FORGET_MS,
   fingerprint,
@@ -9,6 +10,7 @@ import {
   prompt,
   QUIET_MS,
   RECHECK_ISSUE_MS,
+  REMIND_MS,
   type State,
   shouldRebuild,
   type T3View,
@@ -27,6 +29,8 @@ const item = (number: number, overrides: Partial<Item> = {}): Item => ({
   conflict: false,
   failing: false,
   bot: false,
+  draft: false,
+  upstream: false,
   ...overrides,
 });
 
@@ -156,6 +160,24 @@ describe("plan", () => {
     expect(plan([item(1), pull], old, view(), NOW).dispatch[0]?.items).toEqual([item(1)]);
   });
 
+  test("hands out the user's unchanged upstream pull request again after a month, and their own one never", () => {
+    const theirs = pr(7, { upstream: true, updatedAt: ago(REMIND_MS + HOUR) });
+    const own = pr(8, { updatedAt: ago(REMIND_MS + HOUR) });
+    const seenAt = (at: string): State => ({
+      ...emptyState(),
+      seen: { [theirs.url]: { fingerprint: fingerprint(theirs), at }, [own.url]: { fingerprint: fingerprint(own), at } },
+    });
+    expect(plan([theirs, own], seenAt(ago(REMIND_MS - 60_000)), view(), NOW).dispatch).toEqual([]);
+    expect(plan([theirs, own], seenAt(ago(REMIND_MS)), view(), NOW).dispatch[0]?.items).toEqual([theirs]);
+  });
+
+  test("leaves a draft alone until nothing has happened on it for a week, without holding back the repository's other items", () => {
+    const draft = pr(9, { draft: true, updatedAt: ago(ABANDONED_DRAFT_MS - 60_000) });
+    expect(plan([draft, item(1)], emptyState(), view(), NOW).dispatch[0]?.items).toEqual([item(1)]);
+    const abandoned = { ...draft, updatedAt: ago(ABANDONED_DRAFT_MS) };
+    expect(plan([abandoned], emptyState(), view(), NOW).dispatch[0]?.items).toEqual([abandoned]);
+  });
+
   test("skips an item that a running thread or the user's unsettled thread links, because someone works on it there", () => {
     const links = new Map([[item(1).url, new Set(["user-thread"])]]);
     expect(plan([item(1)], emptyState(), view({ links }), NOW).dispatch).toEqual([]);
@@ -197,7 +219,7 @@ describe("plan", () => {
 });
 
 describe("prompt", () => {
-  test("names the worker rules, the fork, and each item by URL with the check's own note", () => {
+  test("names the worker rules, the fork, and each item by URL with the timer's own note", () => {
     const upstream = (number: number, overrides: Partial<Item>): Item =>
       item(number, {
         kind: "pr",
@@ -205,12 +227,13 @@ describe("prompt", () => {
         home: "davidvornholt/super-productivity",
         ...overrides,
       });
-    const items = [upstream(7, { conflict: true, failing: true }), upstream(8, { failing: true }), item(1)];
+    const items = [upstream(7, { conflict: true, failing: true }), upstream(8, { failing: true }), pr(9, { draft: true }), item(1)];
     expect(prompt("/w.md", { home: "davidvornholt/super-productivity", items, model: "opus" }, "super-productivity/super-productivity")).toBe(
       [
-        "Follow /w.md for davidvornholt/super-productivity, a fork of super-productivity/super-productivity. The upkeep check found these new or changed items:",
+        "Follow /w.md for davidvornholt/super-productivity, a fork of super-productivity/super-productivity. Upkeep's timer found these items to look at:",
         "- https://github.com/super-productivity/super-productivity/pull/7 (it conflicts with its base branch and its checks fail)",
         "- https://github.com/super-productivity/super-productivity/pull/8 (its checks fail)",
+        "- https://github.com/davidvornholt/keepsake/pull/9 (it's an abandoned draft to finish or close)",
         "- https://github.com/davidvornholt/keepsake/issues/1",
       ].join("\n"),
     );
