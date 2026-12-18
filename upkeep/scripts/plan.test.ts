@@ -78,12 +78,12 @@ describe("plan", () => {
 
     const running = plan(items, state, view({ busy: new Set(["thread-a"]), started: new Set(["thread-a"]), links }), NOW);
     expect(running.dispatch).toEqual([]);
-    expect(running.working).toEqual(new Set([KEEPSAKE]));
+    expect(running.working).toEqual([KEEPSAKE]);
 
     const done = plan(items, state, ended(ago(10 * 60_000), { links }), NOW);
     expect(Object.keys(done.state.seen).sort()).toEqual([given.url, opened.url].sort());
     expect(done.dispatch).toEqual([{ home: KEEPSAKE, items: [arrived], model: "opus" }]);
-    expect(done.working).toEqual(new Set());
+    expect(done.working).toEqual([]);
     expect(done.state.threads["thread-a"]?.absorbed).toBe(ago(10 * 60_000));
   });
 
@@ -111,7 +111,7 @@ describe("plan", () => {
     const state = emptyState();
     track(state, { home: KEEPSAKE, items: [item(1)], model: "opus" }, "thread-a", new Date(NOW.getTime() - 5 * 60_000));
     const waiting = plan([item(1)], state, view(), NOW);
-    expect(waiting.working).toEqual(new Set([KEEPSAKE]));
+    expect(waiting.working).toEqual([KEEPSAKE]);
     expect(waiting.dispatch).toEqual([]);
     const released = plan([item(1)], state, view(), new Date(NOW.getTime() + 6 * 60_000));
     expect(released.state.threads).toEqual({});
@@ -121,7 +121,7 @@ describe("plan", () => {
 
   test("counts a thread whose run waits for the user as running", () => {
     const { dispatch, working } = plan([item(2)], tracking([item(1)]), view({ started: new Set(["thread-a"]) }), NOW);
-    expect(working).toEqual(new Set([KEEPSAKE]));
+    expect(working).toEqual([KEEPSAKE]);
     expect(dispatch).toEqual([]);
   });
 
@@ -222,7 +222,6 @@ describe("shouldRebuild", () => {
   test("switches after main moved while nothing runs", () => expect(shouldRebuild(state, "new", false)).toBe(true));
   test("waits while anything runs in T3 Code", () => expect(shouldRebuild(state, "new", true)).toBe(false));
   test("does nothing when main hasn't moved", () => expect(shouldRebuild(state, "old", false)).toBe(false));
-  test("doesn't retry a commit that failed", () =>
-    expect(shouldRebuild({ ...state, rebuildFailed: { commit: "new", reported: true } }, "new", false)).toBe(false));
+  test("doesn't retry a commit that failed", () => expect(shouldRebuild({ ...state, rebuildFailed: { commit: "new" } }, "new", false)).toBe(false));
   test("only records main on the first run", () => expect(shouldRebuild(emptyState(), "new", false)).toBe(false));
 });

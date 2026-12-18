@@ -41,8 +41,8 @@ export type State = {
   threads: Record<string, Tracked>;
   /** The nix-config commit this machine was last switched to, or found on when upkeep first ran. */
   rebuilt?: string;
-  /** A nix-config commit whose rebuild failed, so it isn't tried again, and whether a thread was started to fix it. */
-  rebuildFailed?: { readonly commit: string; readonly reported: boolean };
+  /** A nix-config commit whose rebuild failed, so it isn't tried again, and the thread started to fix it, once one was. */
+  rebuildFailed?: { readonly commit: string; readonly thread?: string };
 };
 
 /** What the check reads from T3 Code. Threads are named by the root of their lineage, so a delegated child counts as part of the thread that started it. */
@@ -67,9 +67,9 @@ export const fingerprint = (item: Item): string => `${item.updatedAt}${item.conf
 
 /**
  * Takes in what upkeep threads finished, then chooses the repositories that get a new thread.
- * Returns the repositories where an upkeep thread runs; the caller starts the chosen threads and records them with `track`.
+ * Returns the repository of each upkeep thread that runs; the caller starts the chosen threads and records them with `track`.
  */
-export const plan = (items: readonly Item[], previous: State, t3: T3View, now: Date): { state: State; dispatch: Dispatch[]; working: ReadonlySet<string> } => {
+export const plan = (items: readonly Item[], previous: State, t3: T3View, now: Date): { state: State; dispatch: Dispatch[]; working: readonly string[] } => {
   const state: State = structuredClone(previous);
   const nowMs = now.getTime();
   const at = now.toISOString();
@@ -79,7 +79,11 @@ export const plan = (items: readonly Item[], previous: State, t3: T3View, now: D
     if (!t3.started.has(id)) {
       // A thread that never ran did nothing, so its items stay new.
       if (nowMs - Date.parse(thread.startedAt) < START_GRACE_MS) running.add(id);
-      else delete state.threads[id];
+      else {
+        delete state.threads[id];
+        // A repair thread that never ran is started again.
+        if (state.rebuildFailed?.thread === id) state.rebuildFailed = { commit: state.rebuildFailed.commit };
+      }
       continue;
     }
     const finished = t3.finished.get(id);
@@ -109,14 +113,14 @@ export const plan = (items: readonly Item[], previous: State, t3: T3View, now: D
     else if (nowMs - Date.parse(missingSince) >= FORGET_MS) delete state.seen[url];
   }
 
-  const working = new Set([...running].map((id) => state.threads[id]?.home ?? ""));
+  const working = [...running].map((id) => state.threads[id]?.home ?? "");
   // A running thread owns what it links. So does another thread the user hasn't settled, because the user may be working on it there. An upkeep thread left open only waits for the user's answer, which it records on the item, so it doesn't hold back the item's next change.
   const owned = (url: string): boolean =>
     [...(t3.links.get(url) ?? [])].some((root) => running.has(root) || t3.busy.has(root) || (state.threads[root] === undefined && !t3.settled.has(root)));
 
   const byHome = new Map<string, Item[]>();
   for (const item of items) {
-    if (working.has(item.home) || owned(item.url)) continue;
+    if (working.includes(item.home) || owned(item.url)) continue;
     const seen = state.seen[item.url];
     const changed = seen === undefined || seen.fingerprint !== fingerprint(item);
     const recheck = seen !== undefined && item.kind === "issue" && nowMs - Date.parse(seen.at) >= RECHECK_ISSUE_MS;

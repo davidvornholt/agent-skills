@@ -6,15 +6,17 @@ Before you start, look in Super Productivity for a task that plans this work, an
 
 ## Each item
 
+While an item records a question for the user that they haven't answered, do only what doesn't depend on the answer.
+
 Issues:
 
 - A pull request or branch already works on it, or it waits on someone else, a release, or a date: leave it.
 - Already fixed, or made obsolete by later work: close it with one comment naming the commit.
 - Not worth the work by the bar below, unless it records the user's own wish or plan: close it as not planned, with one comment saying why.
-- Waits on a decision or a step only the user can take: ask, as the last section describes. If the issue already records that question without the user's answer, leave it.
+- Waits on a decision or a step only the user can take: ask, as the last section describes.
 - Otherwise fix it. Issues that touch the same code can share a pull request.
 
-Pull requests in the user's repositories: land bot pull requests, such as Dependabot's and the standards sync's, and the user's pull requests that are ready for review, as the prs skill and the landing rules below describe. Land no one else's. Leave one that records a question the user hasn't answered. In a fork, land only pull requests into a branch that the fork's own instructions say it publishes, because its other branches mirror upstream or go upstream.
+Pull requests in the user's repositories: land bot pull requests, such as Dependabot's and the standards sync's, and the user's pull requests that are ready for review, as the prs skill and the landing rules below describe. Land no one else's. In a fork, land only pull requests into a branch that the fork's own instructions say it publishes, because its other branches mirror upstream or go upstream.
 
 In a fork, act for the user without waiting for them, as `contribute-upstream` describes:
 

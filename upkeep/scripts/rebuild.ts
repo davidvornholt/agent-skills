@@ -1,6 +1,6 @@
 // Switching this machine to nix-config's main, kept apart from the shell so that tests can cover the order of its steps.
 
-import { type State, track } from "./plan.ts";
+import { MAX_THREADS, type State, track } from "./plan.ts";
 
 export const NIX_CONFIG_REPOSITORY = "davidvornholt/nix-config";
 
@@ -42,20 +42,23 @@ export const rebuild = async (state: State, head: string, machine: Machine, now:
     await machine.remove(worktree);
   }
   if (outcome === "failed") {
-    state.rebuildFailed = { commit: head, reported: false };
+    state.rebuildFailed = { commit: head };
     machine.save(state);
     // The check rebuilds only while no upkeep thread runs.
-    await reportFailure(state, machine, now, new Set());
+    await reportFailure(state, machine, now, []);
   }
   return outcome;
 };
 
-/** Starts the repair thread for a failed commit unless one was started already, or waits while an upkeep thread works in nix-config. Says whether it started one. */
-export const reportFailure = async (state: State, machine: Machine, now: Date, working: ReadonlySet<string>): Promise<boolean> => {
+/**
+ * Starts the repair thread for a failed commit unless one was started already. It waits while an upkeep thread works in nix-config or every slot is taken; `working` names the repository of each upkeep thread that runs or is about to start.
+ * Says whether it started one.
+ */
+export const reportFailure = async (state: State, machine: Machine, now: Date, working: readonly string[]): Promise<boolean> => {
   const failed = state.rebuildFailed;
-  if (failed === undefined || failed.reported || working.has(NIX_CONFIG_REPOSITORY)) return false;
+  if (failed === undefined || failed.thread !== undefined || working.includes(NIX_CONFIG_REPOSITORY) || working.length >= MAX_THREADS) return false;
   const threadId = await machine.startRepair(failed.commit);
-  state.rebuildFailed = { commit: failed.commit, reported: true };
+  state.rebuildFailed = { commit: failed.commit, thread: threadId };
   track(state, { home: NIX_CONFIG_REPOSITORY, items: [], model: "opus" }, threadId, now);
   machine.save(state);
   return true;

@@ -197,7 +197,7 @@ const main = async (): Promise<void> => {
     saveState(state);
   }
   // A repair thread that couldn't start before starts now, unless a thread works in nix-config.
-  const repairing = !dryRun && (await reportFailure(state, machine(), now, new Set([...working, ...dispatch.map((next) => next.home)])));
+  const repairing = !dryRun && (await reportFailure(state, machine(), now, [...working, ...dispatch.map((next) => next.home)]));
 
   for (const next of dispatch) {
     const text = prompt(WORKER, next, upstreams.get(next.home));
@@ -212,7 +212,7 @@ const main = async (): Promise<void> => {
   }
   if (dispatch.length > 0 || repairing) return;
 
-  if (shouldRebuild(state, head, t3.busy.size > 0 || working.size > 0)) {
+  if (shouldRebuild(state, head, t3.busy.size > 0 || working.length > 0)) {
     if (dryRun) console.log(`would switch this machine to nix-config ${head.slice(0, 12)}`);
     else console.log(`rebuild of nix-config ${head.slice(0, 12)}: ${await rebuild(state, head, machine(), now)}`);
   }
