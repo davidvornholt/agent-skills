@@ -350,13 +350,13 @@ describe("timelineBlock", () => {
       };
       const drawn = timelineBlock(
         withTimeline(
-          { ...bare, threads: { status: "complete", items: [thread({ id: "a", title: "Night shift", runs: [run], pullRequests: landed })] } },
+          { ...bare, threads: { status: "complete", items: [thread({ id: "a", title: "Upkeep: keepsake", runs: [run], pullRequests: landed })] } },
           { ...quiet, landedPrs },
         ),
         "Timeline",
         written(),
       );
-      return row(drawn, "Night shift").marks.flatMap((mark) => (mark.kind === "run" ? [mark] : []));
+      return row(drawn, "Upkeep: keepsake").marks.flatMap((mark) => (mark.kind === "run" ? [mark] : []));
     };
     const numbersOf = (marks: ReturnType<typeof drawRuns>) => marks.flatMap((mark) => (mark.pullRequests ?? []).map((pr) => pr.number));
 
