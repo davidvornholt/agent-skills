@@ -12,7 +12,6 @@ const bot = (login: string) => ({ login, __typename: "Bot" });
 const issue = (overrides: Partial<Extract<SearchNode, { __typename: "Issue" }>> = {}): SearchNode => ({
   __typename: "Issue",
   url: "https://github.com/davidvornholt/keepsake/issues/1",
-  title: "An issue",
   updatedAt: "2026-12-18T10:00:00Z",
   author: user("davidvornholt"),
   labels: { nodes: [] },
@@ -23,7 +22,6 @@ const issue = (overrides: Partial<Extract<SearchNode, { __typename: "Issue" }>> 
 const pull = (overrides: Partial<Extract<SearchNode, { __typename: "PullRequest" }>> = {}): SearchNode => ({
   __typename: "PullRequest",
   url: "https://github.com/davidvornholt/keepsake/pull/2",
-  title: "A pull request",
   updatedAt: "2026-12-18T10:00:00Z",
   author: user("davidvornholt"),
   labels: { nodes: [] },
@@ -58,6 +56,12 @@ describe("toFound", () => {
       toFound(pull({ isDraft: true, repository: repository("davidvornholt/super-productivity", "super-productivity/super-productivity") }))?.upstream,
     ).toBe("super-productivity/super-productivity");
     expect(toFound(pull({ author: user("someone") }))).toBeUndefined();
+  });
+
+  test("takes a bot's pull request only from a branch of the repository itself, because any app can open one from its own fork", () => {
+    expect(toFound(pull({ author: bot("standards-broker"), headRepository: { nameWithOwner: "davidvornholt/keepsake" } }))).toBeDefined();
+    expect(toFound(pull({ author: bot("some-app"), headRepository: { nameWithOwner: "stranger/keepsake" } }))).toBeUndefined();
+    expect(toFound(pull({ author: bot("some-app"), headRepository: null }))).toBeUndefined();
   });
 
   test("hands the user's upstream pull request to the thread of the fork it comes from", () => {

@@ -20,9 +20,9 @@ export const SEARCH_QUERY = `query($q: String!, $after: String) {
     pageInfo { hasNextPage endCursor }
     nodes {
       __typename
-      ... on Issue { url title updatedAt author { login __typename } labels(first: 20) { nodes { name } } ${REPOSITORY} }
+      ... on Issue { url updatedAt author { login __typename } labels(first: 20) { nodes { name } } ${REPOSITORY} }
       ... on PullRequest {
-        url title updatedAt isDraft mergeable author { login __typename } labels(first: 20) { nodes { name } } ${REPOSITORY}
+        url updatedAt isDraft mergeable author { login __typename } labels(first: 20) { nodes { name } } ${REPOSITORY}
         headRepository { nameWithOwner }
         commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
       }
@@ -33,7 +33,6 @@ export const SEARCH_QUERY = `query($q: String!, $after: String) {
 type Repository = { nameWithOwner: string; isFork: boolean; parent: { nameWithOwner: string } | null };
 type Common = {
   url: string;
-  title: string;
   updatedAt: string;
   author: { login: string; __typename: string } | null;
   labels: { nodes: { name: string }[] };
@@ -53,15 +52,16 @@ export type SearchNode =
 export type Found = { item: Item; upstream: string | null };
 
 /**
- * Upkeep handles issues the user or GitHub Actions opened, the user's pull requests that are ready for review, its bots' pull requests, and the user's pull requests to other projects.
- * Anyone can write to a public repository and upkeep threads run with full access, so nothing other people open reaches a thread. Drafts in the user's own repositories may still be in progress; in forks they are held changes that upkeep decides on.
+ * Upkeep handles issues the user or GitHub Actions opened, the user's pull requests that are ready for review, bot pull requests from a branch of the repository itself, and the user's pull requests to other projects.
+ * Anyone can write to a public repository and upkeep threads run with full access, so nothing other people open reaches a thread. A bot can open a pull request from its own fork, so only one whose branch is in the repository, which needs write access, counts as the user's automation, such as Dependabot and the standards sync.
+ * Drafts in the user's own repositories may still be in progress; in forks they are held changes that upkeep decides on.
  */
 export const toFound = (node: SearchNode): Found | undefined => {
   if (node.labels.nodes.some((label) => label.name === "not-for-agents")) return undefined;
   const repository = node.repository.nameWithOwner;
   const login = node.author?.login;
   const bot = node.author?.__typename === "Bot";
-  const base = { url: node.url, title: node.title, updatedAt: node.updatedAt };
+  const base = { url: node.url, updatedAt: node.updatedAt };
   if (node.__typename === "Issue") {
     if (login !== USER && !(bot && login === "github-actions")) return undefined;
     return { item: { ...base, kind: "issue", home: repository, attention: false, bot: false }, upstream: node.repository.parent?.nameWithOwner ?? null };
@@ -70,7 +70,8 @@ export const toFound = (node: SearchNode): Found | undefined => {
   const attention = node.mergeable === "CONFLICTING" || checks === "FAILURE" || checks === "ERROR";
   const owner = repository.split("/")[0] ?? "";
   if ((OWNERS as readonly string[]).includes(owner)) {
-    if (!bot && !(login === USER && (!node.isDraft || node.repository.isFork))) return undefined;
+    const ownBot = bot && node.headRepository?.nameWithOwner === repository;
+    if (!ownBot && !(login === USER && (!node.isDraft || node.repository.isFork))) return undefined;
     return { item: { ...base, kind: "pr", home: repository, attention, bot }, upstream: node.repository.parent?.nameWithOwner ?? null };
   }
   if (login !== USER) return undefined;

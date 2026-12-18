@@ -6,6 +6,7 @@ import {
   type Item,
   MAX_THREADS,
   plan,
+  prompt,
   QUIET_MS,
   RECHECK_ISSUE_MS,
   type State,
@@ -22,7 +23,6 @@ const item = (number: number, overrides: Partial<Item> = {}): Item => ({
   url: `https://github.com/davidvornholt/keepsake/issues/${number}`,
   kind: "issue",
   home: "davidvornholt/keepsake",
-  title: `Issue ${number}`,
   updatedAt: ago(HOUR),
   attention: false,
   bot: false,
@@ -112,12 +112,36 @@ describe("plan", () => {
     expect(dispatch.map((next) => next.home)).toEqual(["davidvornholt/repo-5", "davidvornholt/repo-4", "davidvornholt/repo-3"]);
   });
 
-  test("forgets a closed item a day after it was last seen", () => {
-    const state: State = {
-      ...emptyState(),
-      seen: { recent: { fingerprint: "x", at: ago(FORGET_MS - 60_000) }, old: { fingerprint: "x", at: ago(FORGET_MS) } },
-    };
-    expect(Object.keys(plan([], state, view(), NOW).state.seen)).toEqual(["recent"]);
+  test("forgets an item only after it has been missing from the open items for a day", () => {
+    const old = item(1, { kind: "pr", url: "https://github.com/davidvornholt/keepsake/pull/1", updatedAt: ago(30 * 24 * HOUR) });
+    const state: State = { ...emptyState(), seen: { [old.url]: { fingerprint: fingerprint(old), at: ago(30 * 24 * HOUR) } } };
+    // A search that misses the item once, then finds it unchanged, hands nothing out.
+    const missed = plan([], state, view(), NOW).state;
+    expect(missed.seen[old.url]?.missingSince).toBe(NOW.toISOString());
+    const back = plan([old], missed, view(), new Date(NOW.getTime() + 15 * 60_000));
+    expect(back.dispatch).toEqual([]);
+    expect(back.state.seen[old.url]?.missingSince).toBeUndefined();
+    // A day of absence forgets it.
+    expect(plan([], missed, view(), new Date(NOW.getTime() + FORGET_MS - 60_000)).state.seen[old.url]).toBeDefined();
+    expect(plan([], missed, view(), new Date(NOW.getTime() + FORGET_MS)).state.seen[old.url]).toBeUndefined();
+  });
+});
+
+describe("prompt", () => {
+  test("names the worker rules, the fork, and each item by URL with the check's own note", () => {
+    const pull = item(7, {
+      kind: "pr",
+      url: "https://github.com/super-productivity/super-productivity/pull/7",
+      home: "davidvornholt/super-productivity",
+      attention: true,
+    });
+    expect(prompt("/w.md", { home: pull.home, items: [pull, item(1)], model: "opus" }, "super-productivity/super-productivity")).toBe(
+      [
+        "Follow /w.md for davidvornholt/super-productivity, a fork of super-productivity/super-productivity. The upkeep check found these new or changed items:",
+        "- https://github.com/super-productivity/super-productivity/pull/7 (it conflicts with its base branch or fails its checks)",
+        "- https://github.com/davidvornholt/keepsake/issues/1",
+      ].join("\n"),
+    );
   });
 });
 
@@ -126,7 +150,8 @@ describe("shouldRebuild", () => {
   test("switches after main moved while nothing runs", () => expect(shouldRebuild(state, "new", false)).toBe(true));
   test("waits while anything runs in T3 Code", () => expect(shouldRebuild(state, "new", true)).toBe(false));
   test("does nothing when main hasn't moved", () => expect(shouldRebuild(state, "old", false)).toBe(false));
-  test("doesn't retry a commit that failed", () => expect(shouldRebuild({ ...state, rebuildFailed: "new" }, "new", false)).toBe(false));
+  test("doesn't retry a commit that failed", () =>
+    expect(shouldRebuild({ ...state, rebuildFailed: { commit: "new", reported: true } }, "new", false)).toBe(false));
   test("only records main on the first run", () => expect(shouldRebuild(emptyState(), "new", false)).toBe(false));
   test("waits for upkeep's own threads", () => {
     const tracked = structuredClone(state);

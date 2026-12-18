@@ -8,7 +8,7 @@ export const RECHECK_ISSUE_MS = 7 * 24 * 3_600_000;
 export const MAX_THREADS = 4;
 /** A thread that has no run yet counts as busy for this long after it was started. */
 export const START_GRACE_MS = 10 * 60_000;
-/** A seen item that is no longer open is forgotten after this long. The delay keeps a search that briefly misses an item from handing it out again. */
+/** A seen item is forgotten once it has been missing from the open items this long, so a search that briefly misses an item doesn't hand it out again. */
 export const FORGET_MS = 24 * 3_600_000;
 
 export type Item = {
@@ -16,14 +16,13 @@ export type Item = {
   readonly kind: "issue" | "pr";
   /** The repository whose thread handles the item: its own, or for an upstream pull request the fork it comes from. */
   readonly home: string;
-  readonly title: string;
   readonly updatedAt: string;
   /** A pull request that conflicts with its base branch or whose checks fail. GitHub doesn't change `updatedAt` for either. */
   readonly attention: boolean;
   readonly bot: boolean;
 };
 
-export type Seen = { readonly fingerprint: string; readonly at: string };
+export type Seen = { readonly fingerprint: string; readonly at: string; readonly missingSince?: string };
 export type Tracked = { readonly threadId: string; readonly startedAt: string; readonly urls: readonly string[] };
 
 export type State = {
@@ -33,8 +32,8 @@ export type State = {
   threads: Record<string, Tracked>;
   /** The nix-config commit this machine was last switched to, or found on when upkeep first ran. */
   rebuilt?: string;
-  /** A nix-config commit whose rebuild failed, so it isn't tried again. */
-  rebuildFailed?: string;
+  /** A nix-config commit whose rebuild failed, so it isn't tried again, and whether a thread was started to fix it. */
+  rebuildFailed?: { readonly commit: string; readonly reported: boolean };
 };
 
 /** What the check reads from T3 Code. Threads are named by the root of their lineage, so a delegated child counts as part of the thread that started it. */
@@ -75,8 +74,10 @@ export const plan = (items: readonly Item[], previous: State, t3: T3View, now: D
   }
 
   const open = new Set(items.map((item) => item.url));
-  for (const [url, seen] of Object.entries(state.seen)) {
-    if (!open.has(url) && nowMs - Date.parse(seen.at) >= FORGET_MS) delete state.seen[url];
+  for (const [url, { fingerprint, at: seenAt, missingSince }] of Object.entries(state.seen)) {
+    if (open.has(url)) state.seen[url] = { fingerprint, at: seenAt };
+    else if (missingSince === undefined) state.seen[url] = { fingerprint, at: seenAt, missingSince: at };
+    else if (nowMs - Date.parse(missingSince) >= FORGET_MS) delete state.seen[url];
   }
 
   // A thread that runs, or that hasn't been settled, owns what it links: the user may be working on it there, or an upkeep thread left it for the user.
@@ -109,4 +110,13 @@ export const track = (state: State, dispatch: Dispatch, threadId: string, now: D
  * On upkeep's first run there is no record, and the caller records main as it is.
  */
 export const shouldRebuild = (state: State, head: string, anyBusy: boolean): boolean =>
-  state.rebuilt !== undefined && head !== state.rebuilt && head !== state.rebuildFailed && !anyBusy && Object.keys(state.threads).length === 0;
+  state.rebuilt !== undefined && head !== state.rebuilt && head !== state.rebuildFailed?.commit && !anyBusy && Object.keys(state.threads).length === 0;
+
+/**
+ * The thread's first message. It names items only by URL and the check's own words: a maintainer can retitle the user's upstream pull request, and the thread runs with full access, so other people's text reaches it only as something it reads.
+ */
+export const prompt = (worker: string, dispatch: Dispatch, upstream: string | undefined): string =>
+  [
+    `Follow ${worker} for ${dispatch.home}${upstream === undefined ? "" : `, a fork of ${upstream}`}. The upkeep check found these new or changed items:`,
+    ...dispatch.items.map((item) => `- ${item.url}${item.attention ? " (it conflicts with its base branch or fails its checks)" : ""}`),
+  ].join("\n");

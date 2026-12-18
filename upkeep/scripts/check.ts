@@ -3,10 +3,11 @@
 
 import { Database } from "bun:sqlite";
 import { closeSync, existsSync, mkdirSync, openSync, renameSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 import { type Found, SEARCH_QUERY, SEARCHES, type SearchNode, toFound } from "./items.ts";
-import { type Dispatch, emptyState, plan, type State, shouldRebuild, type T3View, track } from "./plan.ts";
+import { emptyState, plan, prompt, type State, shouldRebuild, type T3View, track } from "./plan.ts";
+import { type Machine, NIX_CONFIG_REPOSITORY, rebuild, reportFailure } from "./rebuild.ts";
 
 const HOME = homedir();
 const DEV = join(HOME, "dev");
@@ -83,7 +84,9 @@ const readT3 = (): T3View => {
       .query(
         `SELECT DISTINCT provider.thread_id AS id FROM orchestration_v2_projection_provider_threads AS provider,
           ${each("provider.payload_json", "$.pendingBackgroundTasks")} AS task
-        WHERE json_extract(task.value, '$.awaited') = 1 OR json_extract(task.value, '$.kind') IN ('subagent', 'background_task')`,
+        WHERE (json_extract(task.value, '$.awaited') = 1 OR json_extract(task.value, '$.kind') IN ('subagent', 'background_task'))
+          -- T3's recovery skips deleted threads, so their pending tasks are never cleared.
+          AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_threads AS owner WHERE owner.thread_id = provider.thread_id AND owner.deleted_at IS NOT NULL)`,
       )
       .all() as { id: string }[];
     for (const { id } of background) busy.add(root(id));
@@ -124,40 +127,38 @@ const startThread = async (title: string, model: keyof typeof MODELS, prompt: st
   return threadId;
 };
 
-const prompt = (dispatch: Dispatch, upstream: string | undefined): string =>
-  [
-    `Follow ${WORKER} for ${dispatch.home}${upstream === undefined ? "" : `, a fork of ${upstream}`}. The upkeep check found these new or changed items:`,
-    ...dispatch.items.map((item) => `- ${item.url} ${item.title}${item.attention ? " (it conflicts with its base branch or fails its checks)" : ""}`),
-  ].join("\n");
-
-/** Switches this machine to nix-config's main in a temporary worktree, and starts a thread to fix the cause when that fails. */
-const rebuild = async (state: State, head: string): Promise<void> => {
-  const worktree = `/tmp/upkeep-rebuild-${head.slice(0, 12)}`;
-  await run(["git", "-C", NIX_CONFIG, "fetch", "--quiet", "origin", "main"]);
-  if (existsSync(worktree)) await run(["git", "-C", NIX_CONFIG, "worktree", "remove", "--force", worktree]);
-  await run(["git", "-C", NIX_CONFIG, "worktree", "add", "--quiet", "--detach", worktree, head]);
-  const previous = state.rebuilt;
-  // Recorded before the switch: if the switch restarts this service, the next check must not switch again.
-  state.rebuilt = head;
-  saveState(state);
-  const log = openSync(REBUILD_LOG, "w");
-  const child = Bun.spawn([join(worktree, "bin/rebuild")], { cwd: worktree, stdin: "ignore", stdout: log, stderr: log });
-  const code = await child.exited;
-  closeSync(log);
-  await run(["git", "-C", NIX_CONFIG, "worktree", "remove", "--force", worktree]);
-  if (code === 0) {
-    console.log(`switched this machine to nix-config ${head.slice(0, 12)}`);
-    return;
-  }
-  if (previous !== undefined) state.rebuilt = previous;
-  state.rebuildFailed = head;
-  const threadId = await startThread(
-    "Upkeep: rebuild failed",
-    "opus",
-    `Follow ${WORKER} for davidvornholt/nix-config. The upkeep check couldn't switch this machine to nix-config's main at ${head}; the rebuild's output is in ${REBUILD_LOG}. Find the cause and fix it on main. The check switches again once main moves and nothing runs.`,
-  );
-  track(state, { home: "davidvornholt/nix-config", items: [], model: "opus" }, threadId, new Date());
-  console.log(`rebuild of nix-config ${head.slice(0, 12)} failed; started ${threadId}`);
+/** Steps that write the rebuild's output to REBUILD_LOG, the build's first and then the switch's. */
+const machine = (): Machine => {
+  const logged = async (command: readonly string[], cwd: string, mode: "w" | "a"): Promise<boolean> => {
+    const log = openSync(REBUILD_LOG, mode);
+    try {
+      return (await Bun.spawn([...command], { cwd, stdin: "ignore", stdout: log, stderr: log }).exited) === 0;
+    } finally {
+      closeSync(log);
+    }
+  };
+  return {
+    checkout: async (commit) => {
+      const worktree = `/tmp/upkeep-rebuild-${commit.slice(0, 12)}`;
+      await run(["git", "-C", NIX_CONFIG, "fetch", "--quiet", "origin", "main"]);
+      if (existsSync(worktree)) await run(["git", "-C", NIX_CONFIG, "worktree", "remove", "--force", worktree]);
+      await run(["git", "-C", NIX_CONFIG, "worktree", "add", "--quiet", "--detach", worktree, commit]);
+      return worktree;
+    },
+    build: (worktree) => logged(["nix", "build", "--no-link", `.#nixosConfigurations.${hostname()}.config.system.build.toplevel`], worktree, "w"),
+    busy: () => readT3().busy.size > 0,
+    switchTo: (worktree) => logged([join(worktree, "bin/rebuild")], worktree, "a"),
+    remove: async (worktree) => {
+      await run(["git", "-C", NIX_CONFIG, "worktree", "remove", "--force", worktree]);
+    },
+    save: saveState,
+    startRepair: (commit) =>
+      startThread(
+        "Upkeep: rebuild failed",
+        "opus",
+        `Follow ${WORKER} for ${NIX_CONFIG_REPOSITORY}. The upkeep check couldn't build or switch this machine to nix-config's main at ${commit}; the output is in ${REBUILD_LOG}. Find the cause and fix it on main. The check switches again once main moves and nothing runs.`,
+      ),
+  };
 };
 
 const main = async (): Promise<void> => {
@@ -167,17 +168,20 @@ const main = async (): Promise<void> => {
     return one === undefined ? [] : [one];
   });
   const upstreams = new Map(found.flatMap(({ item, upstream }): [string, string][] => (upstream === null ? [] : [[item.home, upstream]])));
+  const previous = await loadState();
+  // A repair thread that couldn't start last time starts first, so that planning sees nix-config as busy.
+  if (!dryRun) await reportFailure(previous, machine(), now);
   const t3 = readT3();
   const { state, dispatch } = plan(
     found.map(({ item }) => item),
-    await loadState(),
+    previous,
     t3,
     now,
   );
   saveState(state);
 
   for (const next of dispatch) {
-    const text = prompt(next, upstreams.get(next.home));
+    const text = prompt(WORKER, next, upstreams.get(next.home));
     if (dryRun) {
       console.log(`would start a ${next.model} thread:\n${text}`);
       continue;
@@ -189,15 +193,15 @@ const main = async (): Promise<void> => {
   }
   if (dispatch.length > 0) return;
 
-  const head = JSON.parse(await run(["gh", "api", "repos/davidvornholt/nix-config/commits/main", "--jq", "{sha}"])).sha as string;
+  const head = JSON.parse(await run(["gh", "api", `repos/${NIX_CONFIG_REPOSITORY}/commits/main`, "--jq", "{sha}"])).sha as string;
   if (state.rebuilt === undefined) {
+    // The first run records main as it is, because the switch that installed upkeep came from main.
     state.rebuilt = head;
     saveState(state);
   } else if (shouldRebuild(state, head, t3.busy.size > 0)) {
     if (dryRun) console.log(`would switch this machine to nix-config ${head.slice(0, 12)}`);
-    else await rebuild(state, head);
+    else console.log(`rebuild of nix-config ${head.slice(0, 12)}: ${await rebuild(state, head, machine(), now)}`);
   }
-  saveState(state);
 };
 
 await main();
