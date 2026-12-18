@@ -59,7 +59,7 @@ export type T3View = {
   readonly links: ReadonlyMap<string, ReadonlySet<string>>;
 };
 
-export type Dispatch = { readonly home: string; readonly items: readonly Item[]; readonly model: "opus" | "sonnet" };
+export type Dispatch = { readonly home: string; readonly items: readonly Item[]; readonly model: "opus" | "astra" };
 
 export const emptyState = (): State => ({ seen: {}, threads: {} });
 
@@ -132,7 +132,7 @@ export const plan = (items: readonly Item[], previous: State, t3: T3View, now: D
     .filter(([, list]) => list.every((item) => nowMs - Date.parse(item.updatedAt) >= QUIET_MS))
     .sort(([, a], [, b]) => oldest(a) - oldest(b));
   const slots = Math.max(0, MAX_THREADS - running.size);
-  const dispatch = ready.slice(0, slots).map(([home, list]): Dispatch => ({ home, items: list, model: list.every((item) => item.bot) ? "sonnet" : "opus" }));
+  const dispatch = ready.slice(0, slots).map(([home, list]): Dispatch => ({ home, items: list, model: list.every((item) => item.bot) ? "astra" : "opus" }));
   return { state, dispatch, working };
 };
 
