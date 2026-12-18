@@ -77,7 +77,7 @@ export type Timeline = {
   readonly sentMail: { readonly status: ListStatus; readonly items: readonly SentMail[] };
   /**
    * From the user's first screen time, prompt or sent mail in the journal day to their last; null when there is none.
-   * What agents did outside it, such as the night shift's runs and the pull requests they landed while the user slept, isn't drawn on the timeline and doesn't widen a part's range, because it would stretch the timeline's axis to the ends of the journal day. The figures still count it.
+   * What agents did outside it, such as upkeep threads' runs and the pull requests they landed while the user slept, isn't drawn on the timeline and doesn't widen a part's range, because it would stretch the timeline's axis to the ends of the journal day. The figures still count it.
    */
   readonly userDay: Interval | null;
 };
