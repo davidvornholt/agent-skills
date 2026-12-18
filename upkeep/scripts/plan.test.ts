@@ -59,11 +59,11 @@ describe("plan", () => {
     expect(plan([item(1), fresh], emptyState(), view(), later).dispatch).toEqual([{ home: "davidvornholt/keepsake", items: [item(1), fresh], model: "opus" }]);
   });
 
-  test("gives a repository with only bot pull requests the cheaper model", () => {
+  test("gives a repository with only bot pull requests the model for routine work", () => {
     const bump = item(3, { kind: "pr", home: "davidvornholt/rota", url: "https://github.com/davidvornholt/rota/pull/3", bot: true });
     const { dispatch } = plan([bump, item(1)], emptyState(), view(), NOW);
     expect(dispatch.map(({ home, model }) => ({ home, model }))).toEqual([
-      { home: "davidvornholt/rota", model: "sonnet" },
+      { home: "davidvornholt/rota", model: "astra" },
       { home: "davidvornholt/keepsake", model: "opus" },
     ]);
   });

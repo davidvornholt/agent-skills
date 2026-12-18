@@ -18,8 +18,9 @@ const STATE_FILE = join(STATE_DIR, "state.json");
 const REBUILD_LOG = join(STATE_DIR, "rebuild.log");
 const T3_DATABASE = join(HOME, ".t3/userdata/statev2.sqlite");
 const MODELS = {
-  opus: ["--provider", "claudeAgent", "--model", "claude-opus-5-5", "--option", "effort=xhigh"],
-  sonnet: ["--provider", "claudeAgent", "--model", "claude-sonnet-5-5"],
+  opus: ["--provider", "claudeAgent", "--model", "claude-opus-5-5", "--option", "effort=high"],
+  // Routine work runs on the user's Codex usage, which has room to spare.
+  astra: ["--provider", "codex", "--model", "gpt-6.3-astra", "--option", "reasoningEffort=medium"],
 } as const;
 
 const dryRun = process.argv.includes("--dry-run");
