@@ -4,7 +4,7 @@ import { compareText } from "./compare.ts";
 import { type DayWindow, toBerlinClock } from "./day.ts";
 import type { List } from "./report-inputs.ts";
 import type { Sources, T3Author } from "./sources.ts";
-import { type PartBounds, partAt } from "./timeline.ts";
+import { isRoutine, type PartBounds, partAt } from "./timeline.ts";
 
 /** A code block longer than this is left out as a file dump or a diff, which would swamp the prose around it. */
 export const CODE_BLOCK_MAX_LINES = 40;
@@ -38,7 +38,7 @@ export const withoutLongCode = (text: string): string =>
     return lines > CODE_BLOCK_MAX_LINES ? `[${lines} lines of code left out]` : block;
   });
 
-/** The day threads that have messages within the journal day, the one whose first message came first first. */
+/** The day threads that have messages within the journal day, without the routine ones, which the report shouldn't tell every day. The one whose first message came first is first. */
 export const buildConversations = (window: DayWindow, t3: Sources["t3"], bounds: PartBounds): List<Conversation> => {
   if (!t3.ok) return { status: "missing", items: [] };
   const byThread = new Map<string, { at: number; author: T3Author; text: string }[]>();
@@ -50,6 +50,7 @@ export const buildConversations = (window: DayWindow, t3: Sources["t3"], bounds:
     messages.push({ at, author: message.author, text: message.text });
   }
   const items = t3.value.dayThreads.flatMap((thread) => {
+    if (isRoutine(window, t3.value, thread)) return [];
     const messages = (byThread.get(thread.id) ?? []).toSorted((a, b) => a.at - b.at);
     const first = messages[0];
     if (first === undefined) return [];

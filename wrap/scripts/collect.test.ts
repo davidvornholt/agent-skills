@@ -437,19 +437,11 @@ test("reads every source into the metrics", () => {
   });
 });
 
-test("reads the day thread's own messages on the z890, with its delegates' reports, but not its subagents' steps or T3's notices", () => {
+test("reads the day thread's own messages on the z890, with its delegates' reports, but not its subagents' steps, T3's notices or a daily digest", () => {
   expect(onZ890.collected.problems.filter((problem) => problem.startsWith("T3"))).toEqual([]);
   expect(onZ890.collected.conversations).toEqual({
     status: "complete",
     items: [
-      {
-        id: "t-news",
-        title: "Garden news",
-        project: "~/dev/garden",
-        startedBy: "Scheduled prompt",
-        parts: [0],
-        messages: ["06:00 Scheduled prompt: Write the garden news."],
-      },
       {
         id: "t-garden",
         title: "Plan the garden",
