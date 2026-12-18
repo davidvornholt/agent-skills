@@ -32,6 +32,15 @@ test("gives each day thread with messages its messages of the day in order, with
   expect(conversations.items[2]).toMatchObject({ startedBy: "Scheduled prompt", messages: ["03:00 Scheduled prompt: Check whether the deploy finished."] });
 });
 
+test("leaves out a thread a repeating scheduled task started unless the user prompted in it", () => {
+  if (!sources.t3.ok) throw new Error("The fixture has T3 Code data.");
+  const t3 = sources.t3.value;
+  // The user prompted in t-parser, while t-deploy holds only its scheduled prompt.
+  const dayThreads = t3.dayThreads.map((thread) => ({ ...thread, startedByRepeatingTask: thread.id === "t-deploy" || thread.id === "t-parser" }));
+  const { items } = buildConversations(WINDOW, { ok: true, value: { ...t3, dayThreads } }, bounds);
+  expect(items.map((conversation) => conversation.id)).toEqual(["t-parser", "t-tidy"]);
+});
+
 test(`leaves out code blocks longer than ${CODE_BLOCK_MAX_LINES} lines and keeps shorter ones`, () => {
   const [tidy] = buildConversations(WINDOW, sources.t3, bounds).items.filter((conversation) => conversation.id === "t-tidy");
   expect(tidy?.messages[2]).toBe(

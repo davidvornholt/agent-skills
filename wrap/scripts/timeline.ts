@@ -19,7 +19,7 @@ import { type DayWindow, toBerlinClock, toBerlinIso } from "./day.ts";
 import { clip, type Interval, joinGaps, subtract, totalMinutes, totalMs, union } from "./intervals.ts";
 import { parseSummary, type Summary, type TimelinePiece, type WindowPiece } from "./metrics.ts";
 import type { ListStatus } from "./report-inputs.ts";
-import type { Sources, T3DayThread } from "./sources.ts";
+import type { Sources, T3Data, T3DayThread } from "./sources.ts";
 
 export const PART_GAP_MINUTES = 30;
 export const PART_MIN_MINUTES = 10;
@@ -40,7 +40,7 @@ export type Prompt = { readonly at: number; readonly fromPhone: boolean };
 
 /**
  * A T3 Code thread the user prompted or an agent ran in, with its subagents folded in.
- * Two kinds of thread would take a row every day and say nothing about the day, so they count only where they do: a thread a repeating scheduled task started, such as a daily news digest, only on days the user prompted in it, and a thread that wraps a day never. The digest's run before the user's day starts would also stretch the timeline's axis. Their conversations stay, for the wrapping agent to mention.
+ * Two kinds of thread would take a row every day and say nothing about the day, so they are left out: a routine thread (isRoutine), whose run before the user's day starts would also stretch the timeline's axis, and a thread that wraps a day. A wrap's conversation stays, for the wrapping agent to mention what the user asked in it.
  */
 export type TimelineThread = {
   readonly id: string;
@@ -181,12 +181,17 @@ const screenWindows = (windows: readonly WindowPiece[], sources: Sources): Scree
   });
 };
 
+/** Whether a thread says nothing about the day because it recurs: a repeating scheduled task started it, such as a daily news digest, and the user didn't prompt in it on the day. */
+export const isRoutine = (window: DayWindow, t3: T3Data, thread: T3DayThread): boolean =>
+  thread.startedByRepeatingTask && !t3.prompts.some((prompt) => prompt.threadId === thread.id && inDay(Date.parse(prompt.at), windowInterval(window)));
+
 const dayThreads = (window: DayWindow, sources: Sources, summary: Summary | null, corrections: Corrections): Timeline["threads"] => {
   if (!sources.t3.ok) return { status: "missing", items: [] };
   const day = windowInterval(window);
-  const { dayThreads: threads, runs, prompts } = sources.t3.value;
+  const t3 = sources.t3.value;
+  const { dayThreads: threads, runs, prompts } = t3;
   const items = threads.flatMap((thread): TimelineThread[] => {
-    if (thread.wraps) return [];
+    if (thread.wraps || isRoutine(window, t3, thread)) return [];
     const item = {
       id: thread.id,
       title: thread.title,
@@ -208,7 +213,7 @@ const dayThreads = (window: DayWindow, sources: Sources, summary: Summary | null
         .filter((pr) => inDay(pr.mergedAt, day))
         .toSorted((a, b) => a.mergedAt - b.mergedAt || compareText(a.repository, b.repository) || a.number - b.number),
     };
-    return item.prompts.length > 0 || (item.runs.length > 0 && !thread.startedByRepeatingTask) ? [item] : [];
+    return item.prompts.length > 0 || item.runs.length > 0 ? [item] : [];
   });
   return { status: "complete", items };
 };
