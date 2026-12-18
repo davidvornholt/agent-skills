@@ -64,17 +64,20 @@ export const toFound = (node: SearchNode): Found | undefined => {
   const base = { url: node.url, updatedAt: node.updatedAt };
   if (node.__typename === "Issue") {
     if (login !== USER && !(bot && login === "github-actions")) return undefined;
-    return { item: { ...base, kind: "issue", home: repository, attention: false, bot: false }, upstream: node.repository.parent?.nameWithOwner ?? null };
+    return {
+      item: { ...base, kind: "issue", home: repository, conflict: false, failing: false, bot: false },
+      upstream: node.repository.parent?.nameWithOwner ?? null,
+    };
   }
   const checks = node.commits.nodes[0]?.commit.statusCheckRollup?.state;
-  const attention = node.mergeable === "CONFLICTING" || checks === "FAILURE" || checks === "ERROR";
+  const flags = { conflict: node.mergeable === "CONFLICTING", failing: checks === "FAILURE" || checks === "ERROR" };
   const owner = repository.split("/")[0] ?? "";
   if ((OWNERS as readonly string[]).includes(owner)) {
     const ownBot = bot && node.headRepository?.nameWithOwner === repository;
     if (!ownBot && !(login === USER && (!node.isDraft || node.repository.isFork))) return undefined;
-    return { item: { ...base, kind: "pr", home: repository, attention, bot }, upstream: node.repository.parent?.nameWithOwner ?? null };
+    return { item: { ...base, kind: "pr", home: repository, ...flags, bot }, upstream: node.repository.parent?.nameWithOwner ?? null };
   }
   if (login !== USER) return undefined;
   const home = node.headRepository?.nameWithOwner ?? repository;
-  return { item: { ...base, kind: "pr", home, attention, bot: false }, upstream: home === repository ? null : repository };
+  return { item: { ...base, kind: "pr", home, ...flags, bot: false }, upstream: home === repository ? null : repository };
 };

@@ -71,7 +71,7 @@ describe("rebuild", () => {
     expect(await rebuild(state, "new", machine, NOW)).toBe("failed");
     expect(state.rebuilt).toBe("old");
     expect(state.rebuildFailed).toEqual({ commit: "new", reported: true });
-    expect(state.threads[NIX_CONFIG_REPOSITORY]?.threadId).toBe("repair-thread");
+    expect(state.threads["repair-thread"]?.home).toBe(NIX_CONFIG_REPOSITORY);
   });
 
   test("records a failed build without switching", async () => {
@@ -97,18 +97,17 @@ describe("rebuild", () => {
 
     const next = structuredClone(onDisk) as State;
     const available = fake();
-    await reportFailure(next, available, NOW);
-    await reportFailure(next, available, NOW);
+    await reportFailure(next, available, NOW, new Set());
+    await reportFailure(next, available, NOW, new Set());
     expect(available.steps).toEqual(["repair new"]);
     expect(next.rebuildFailed).toEqual({ commit: "new", reported: true });
   });
 
-  test("waits with the repair thread while another thread works in nix-config", async () => {
+  test("waits with the repair thread while an upkeep thread works in nix-config", async () => {
     const state: State = { ...recorded(), rebuildFailed: { commit: "new", reported: false } };
-    state.threads[NIX_CONFIG_REPOSITORY] = { threadId: "other", startedAt: NOW.toISOString(), urls: [] };
     const machine = fake();
-    await reportFailure(state, machine, NOW);
+    await reportFailure(state, machine, NOW, new Set([NIX_CONFIG_REPOSITORY]));
     expect(machine.steps).toEqual([]);
-    expect(state.threads[NIX_CONFIG_REPOSITORY]?.threadId).toBe("other");
+    expect(state.rebuildFailed?.reported).toBe(false);
   });
 });

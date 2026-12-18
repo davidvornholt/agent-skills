@@ -72,16 +72,20 @@ describe("toFound", () => {
       isDraft: true,
     };
     expect(toFound(pull(fields))).toEqual({
-      item: expect.objectContaining({ kind: "pr", home: "davidvornholt/super-productivity", attention: false }),
+      item: expect.objectContaining({ kind: "pr", home: "davidvornholt/super-productivity", conflict: false, failing: false }),
       upstream: "super-productivity/super-productivity",
     });
     expect(toFound(pull({ ...fields, author: user("someone") }))).toBeUndefined();
   });
 
   test("marks a pull request that conflicts or fails its checks", () => {
-    expect(toFound(pull({ mergeable: "CONFLICTING" }))?.item.attention).toBe(true);
-    expect(toFound(pull({ commits: { nodes: [{ commit: { statusCheckRollup: { state: "FAILURE" } } }] } }))?.item.attention).toBe(true);
-    expect(toFound(pull({ commits: { nodes: [{ commit: { statusCheckRollup: { state: "PENDING" } } }] } }))?.item.attention).toBe(false);
-    expect(toFound(pull({ mergeable: "UNKNOWN", commits: { nodes: [] } }))?.item.attention).toBe(false);
+    expect(toFound(pull({ mergeable: "CONFLICTING" }))?.item).toMatchObject({ conflict: true, failing: false });
+    expect(toFound(pull({ commits: { nodes: [{ commit: { statusCheckRollup: { state: "FAILURE" } } }] } }))?.item).toMatchObject({
+      conflict: false,
+      failing: true,
+    });
+    expect(toFound(pull({ commits: { nodes: [{ commit: { statusCheckRollup: { state: "ERROR" } } }] } }))?.item.failing).toBe(true);
+    expect(toFound(pull({ commits: { nodes: [{ commit: { statusCheckRollup: { state: "PENDING" } } }] } }))?.item.failing).toBe(false);
+    expect(toFound(pull({ mergeable: "UNKNOWN", commits: { nodes: [] } }))?.item).toMatchObject({ conflict: false, failing: false });
   });
 });

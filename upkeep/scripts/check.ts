@@ -62,14 +62,14 @@ const readT3 = (): T3View => {
     const settled = new Set<string>();
     const threads = database
       .query(
-        `SELECT thread_id AS id, json_extract(payload_json, '$.lineage.rootThreadId') AS root, archived_at AS archived,
+        `SELECT thread_id AS id, json_extract(payload_json, '$.lineage.rootThreadId') AS root, archived_at AS archived, deleted_at AS deleted,
           json_extract(payload_json, '$.settledOverride') AS settled
-        FROM orchestration_v2_projection_threads WHERE deleted_at IS NULL AND json_valid(payload_json)`,
+        FROM orchestration_v2_projection_threads WHERE json_valid(payload_json)`,
       )
-      .all() as { id: string; root: string | null; archived: string | null; settled: string | null }[];
+      .all() as { id: string; root: string | null; archived: string | null; deleted: string | null; settled: string | null }[];
     for (const thread of threads) {
       rootOf.set(thread.id, thread.root ?? thread.id);
-      if (thread.archived !== null || thread.settled === "settled") settled.add(thread.id);
+      if (thread.archived !== null || thread.deleted !== null || thread.settled === "settled") settled.add(thread.id);
     }
     const root = (id: string): string => rootOf.get(id) ?? id;
     // json_each fails on text that isn't JSON, which would stop the whole query.
@@ -99,9 +99,22 @@ const readT3 = (): T3View => {
       .all() as { id: string }[];
     for (const { id } of watches) busy.add(root(id));
 
+    // Every run that ended has `completed_at`; a run without one is in progress or waits for the user.
     const started = new Set<string>();
-    for (const { id } of database.query("SELECT DISTINCT thread_id AS id FROM orchestration_v2_projection_runs").all() as { id: string }[])
-      started.add(root(id));
+    const ended = new Map<string, string | null>();
+    const lastRuns = database
+      .query(
+        "SELECT thread_id AS id, MAX(completed_at) AS last, COUNT(*) - COUNT(completed_at) AS open FROM orchestration_v2_projection_runs GROUP BY thread_id",
+      )
+      .all() as { id: string; last: string | null; open: number }[];
+    for (const { id, last, open } of lastRuns) {
+      const key = root(id);
+      started.add(key);
+      const before = ended.get(key);
+      if (open > 0 || last === null || before === null) ended.set(key, null);
+      else if (before === undefined || Date.parse(last) > Date.parse(before)) ended.set(key, last);
+    }
+    const finished = new Map([...ended].flatMap(([key, last]): [string, string][] => (last === null ? [] : [[key, last]])));
 
     const links = new Map<string, Set<string>>();
     const linked = database
@@ -114,7 +127,7 @@ const readT3 = (): T3View => {
     for (const { id, url } of linked) {
       if (url !== null) links.set(url, (links.get(url) ?? new Set()).add(root(id)));
     }
-    return { busy, settled, started, links };
+    return { busy, settled, started, finished, links };
   } finally {
     database.close();
   }
@@ -168,22 +181,28 @@ const main = async (): Promise<void> => {
     return one === undefined ? [] : [one];
   });
   const upstreams = new Map(found.flatMap(({ item, upstream }): [string, string][] => (upstream === null ? [] : [[item.home, upstream]])));
-  const previous = await loadState();
-  // A repair thread that couldn't start last time starts first, so that planning sees nix-config as busy.
-  if (!dryRun) await reportFailure(previous, machine(), now);
   const t3 = readT3();
-  const { state, dispatch } = plan(
+  const { state, dispatch, working } = plan(
     found.map(({ item }) => item),
-    previous,
+    await loadState(),
     t3,
     now,
   );
   saveState(state);
 
+  const head = JSON.parse(await run(["gh", "api", `repos/${NIX_CONFIG_REPOSITORY}/commits/main`, "--jq", "{sha}"])).sha as string;
+  if (state.rebuilt === undefined) {
+    // The first run records main as it is, because the switch that installed upkeep came from main.
+    state.rebuilt = head;
+    saveState(state);
+  }
+  // A repair thread that couldn't start before starts now, unless a thread works in nix-config.
+  const repairing = !dryRun && (await reportFailure(state, machine(), now, new Set([...working, ...dispatch.map((next) => next.home)])));
+
   for (const next of dispatch) {
     const text = prompt(WORKER, next, upstreams.get(next.home));
     if (dryRun) {
-      console.log(`would start a ${next.model} thread:\n${text}`);
+      console.log(`would start a thread with ${next.model}:\n${text}`);
       continue;
     }
     const threadId = await startThread(`Upkeep: ${next.home.split("/")[1]}`, next.model, text);
@@ -191,14 +210,9 @@ const main = async (): Promise<void> => {
     saveState(state);
     console.log(`started ${threadId} for ${next.home} with ${next.items.length} items`);
   }
-  if (dispatch.length > 0) return;
+  if (dispatch.length > 0 || repairing) return;
 
-  const head = JSON.parse(await run(["gh", "api", `repos/${NIX_CONFIG_REPOSITORY}/commits/main`, "--jq", "{sha}"])).sha as string;
-  if (state.rebuilt === undefined) {
-    // The first run records main as it is, because the switch that installed upkeep came from main.
-    state.rebuilt = head;
-    saveState(state);
-  } else if (shouldRebuild(state, head, t3.busy.size > 0)) {
+  if (shouldRebuild(state, head, t3.busy.size > 0 || working.size > 0)) {
     if (dryRun) console.log(`would switch this machine to nix-config ${head.slice(0, 12)}`);
     else console.log(`rebuild of nix-config ${head.slice(0, 12)}: ${await rebuild(state, head, machine(), now)}`);
   }

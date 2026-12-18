@@ -44,17 +44,19 @@ export const rebuild = async (state: State, head: string, machine: Machine, now:
   if (outcome === "failed") {
     state.rebuildFailed = { commit: head, reported: false };
     machine.save(state);
-    await reportFailure(state, machine, now);
+    // The check rebuilds only while no upkeep thread runs.
+    await reportFailure(state, machine, now, new Set());
   }
   return outcome;
 };
 
-/** Starts the repair thread for a failed commit unless one was started already, or waits while another thread works in nix-config. */
-export const reportFailure = async (state: State, machine: Machine, now: Date): Promise<void> => {
+/** Starts the repair thread for a failed commit unless one was started already, or waits while an upkeep thread works in nix-config. Says whether it started one. */
+export const reportFailure = async (state: State, machine: Machine, now: Date, working: ReadonlySet<string>): Promise<boolean> => {
   const failed = state.rebuildFailed;
-  if (failed === undefined || failed.reported || state.threads[NIX_CONFIG_REPOSITORY] !== undefined) return;
+  if (failed === undefined || failed.reported || working.has(NIX_CONFIG_REPOSITORY)) return false;
   const threadId = await machine.startRepair(failed.commit);
   state.rebuildFailed = { commit: failed.commit, reported: true };
   track(state, { home: NIX_CONFIG_REPOSITORY, items: [], model: "opus" }, threadId, now);
   machine.save(state);
+  return true;
 };
