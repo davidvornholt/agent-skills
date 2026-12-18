@@ -52,9 +52,9 @@ export type SearchNode =
 export type Found = { item: Item; upstream: string | null };
 
 /**
- * Upkeep handles issues the user or GitHub Actions opened, the user's pull requests that are ready for review, bot pull requests from a branch of the repository itself, and the user's pull requests to other projects.
+ * Upkeep handles issues the user or GitHub Actions opened, the user's pull requests, bot pull requests from a branch of the repository itself, and the user's pull requests to other projects.
  * Anyone can write to a public repository and upkeep threads run with full access, so nothing other people open reaches a thread. A bot can open a pull request from its own fork, so only one whose branch is in the repository, which needs write access, counts as the user's automation, such as Dependabot and the standards sync.
- * Drafts in the user's own repositories may still be in progress; in forks they are held changes that upkeep decides on.
+ * Drafts in the user's own repositories are marked, because someone may still be working on them; in forks they are held changes that upkeep decides on.
  */
 export const toFound = (node: SearchNode): Found | undefined => {
   if (node.labels.nodes.some((label) => label.name === "not-for-agents")) return undefined;
@@ -65,7 +65,7 @@ export const toFound = (node: SearchNode): Found | undefined => {
   if (node.__typename === "Issue") {
     if (login !== USER && !(bot && login === "github-actions")) return undefined;
     return {
-      item: { ...base, kind: "issue", home: repository, conflict: false, failing: false, bot: false },
+      item: { ...base, kind: "issue", home: repository, conflict: false, failing: false, bot: false, draft: false, upstream: false },
       upstream: node.repository.parent?.nameWithOwner ?? null,
     };
   }
@@ -74,10 +74,11 @@ export const toFound = (node: SearchNode): Found | undefined => {
   const owner = repository.split("/")[0] ?? "";
   if ((OWNERS as readonly string[]).includes(owner)) {
     const ownBot = bot && node.headRepository?.nameWithOwner === repository;
-    if (!ownBot && !(login === USER && (!node.isDraft || node.repository.isFork))) return undefined;
-    return { item: { ...base, kind: "pr", home: repository, ...flags, bot }, upstream: node.repository.parent?.nameWithOwner ?? null };
+    if (!ownBot && login !== USER) return undefined;
+    const draft = login === USER && node.isDraft && !node.repository.isFork;
+    return { item: { ...base, kind: "pr", home: repository, ...flags, bot, draft, upstream: false }, upstream: node.repository.parent?.nameWithOwner ?? null };
   }
   if (login !== USER) return undefined;
   const home = node.headRepository?.nameWithOwner ?? repository;
-  return { item: { ...base, kind: "pr", home, ...flags, bot: false }, upstream: home === repository ? null : repository };
+  return { item: { ...base, kind: "pr", home, ...flags, bot: false, draft: false, upstream: true }, upstream: home === repository ? null : repository };
 };

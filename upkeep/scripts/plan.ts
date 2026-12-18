@@ -4,6 +4,10 @@
 export const QUIET_MS = 30 * 60_000;
 /** An open issue is handed out again after a week, because what it waits for, such as a release, can change without the issue changing. */
 export const RECHECK_ISSUE_MS = 7 * 24 * 3_600_000;
+/** The user's pull request to another project is handed out again this long after a thread last looked at it, so that the thread can remind the maintainer. */
+export const REMIND_MS = 30 * 24 * 3_600_000;
+/** A draft in the user's own repositories is being worked on until nothing has happened on it for this long. Then the session that opened it is gone, and a thread finishes or closes it. */
+export const ABANDONED_DRAFT_MS = 7 * 24 * 3_600_000;
 /** At most this many upkeep threads run at once, to keep the machine and the usage limits free for the user. */
 export const MAX_THREADS = 4;
 /** A thread that has no run yet counts as running for this long after it was started, and as one that never started after that. */
@@ -22,6 +26,10 @@ export type Item = {
   /** A pull request whose checks fail. */
   readonly failing: boolean;
   readonly bot: boolean;
+  /** The user's draft in one of their own repositories. Drafts in forks are held changes instead, and don't count. */
+  readonly draft: boolean;
+  /** The user's pull request to a project they don't maintain. */
+  readonly upstream: boolean;
 };
 
 export type Seen = { readonly fingerprint: string; readonly at: string; readonly missingSince?: string };
@@ -118,12 +126,14 @@ export const plan = (items: readonly Item[], previous: State, t3: T3View, now: D
   const owned = (url: string): boolean =>
     [...(t3.links.get(url) ?? [])].some((root) => running.has(root) || t3.busy.has(root) || (state.threads[root] === undefined && !t3.settled.has(root)));
 
+  const recheckAfter = (item: Item): number => (item.kind === "issue" ? RECHECK_ISSUE_MS : item.upstream ? REMIND_MS : Number.POSITIVE_INFINITY);
   const byHome = new Map<string, Item[]>();
   for (const item of items) {
     if (working.includes(item.home) || owned(item.url)) continue;
+    if (item.draft && nowMs - Date.parse(item.updatedAt) < ABANDONED_DRAFT_MS) continue;
     const seen = state.seen[item.url];
     const changed = seen === undefined || seen.fingerprint !== fingerprint(item);
-    const recheck = seen !== undefined && item.kind === "issue" && nowMs - Date.parse(seen.at) >= RECHECK_ISSUE_MS;
+    const recheck = seen !== undefined && nowMs - Date.parse(seen.at) >= recheckAfter(item);
     if (changed || recheck) byHome.set(item.home, [...(byHome.get(item.home) ?? []), item]);
   }
 
@@ -152,15 +162,19 @@ export const shouldRebuild = (state: State, head: string, busy: boolean): boolea
   state.rebuilt !== undefined && head !== state.rebuilt && head !== state.rebuildFailed?.commit && !busy;
 
 const note = (item: Item): string => {
-  const notes = [item.conflict ? "it conflicts with its base branch" : "", item.failing ? "its checks fail" : ""].filter((text) => text !== "");
+  const notes = [
+    item.conflict ? "it conflicts with its base branch" : "",
+    item.failing ? "its checks fail" : "",
+    item.draft ? "it's an abandoned draft to finish or close" : "",
+  ].filter((text) => text !== "");
   return notes.length === 0 ? "" : ` (${notes.join(" and ")})`;
 };
 
 /**
- * The thread's first message. It names items only by URL and the check's own words: a maintainer can retitle the user's upstream pull request, and the thread runs with full access, so other people's text reaches it only as something it reads.
+ * The thread's first message. It names items only by URL and the timer's own words: a maintainer can retitle the user's upstream pull request, and the thread runs with full access, so other people's text reaches it only as something it reads.
  */
 export const prompt = (worker: string, dispatch: Dispatch, upstream: string | undefined): string =>
   [
-    `Follow ${worker} for ${dispatch.home}${upstream === undefined ? "" : `, a fork of ${upstream}`}. The upkeep check found these new or changed items:`,
+    `Follow ${worker} for ${dispatch.home}${upstream === undefined ? "" : `, a fork of ${upstream}`}. Upkeep's timer found these items to look at:`,
     ...dispatch.items.map((item) => `- ${item.url}${note(item)}`),
   ].join("\n");

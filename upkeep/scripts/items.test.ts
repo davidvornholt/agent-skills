@@ -48,13 +48,13 @@ describe("toFound", () => {
     expect(toFound(issue({ labels: { nodes: [{ name: "not-for-agents" }] } }))).toBeUndefined();
   });
 
-  test("takes bots' pull requests and the user's ready ones, and the user's drafts only in forks", () => {
+  test("takes bots' pull requests and the user's, and marks the user's drafts except in forks, where they are held changes", () => {
     expect(toFound(pull({ author: bot("dependabot") }))?.item.bot).toBe(true);
     expect(toFound(pull())?.item.bot).toBe(false);
-    expect(toFound(pull({ isDraft: true }))).toBeUndefined();
-    expect(
-      toFound(pull({ isDraft: true, repository: repository("davidvornholt/super-productivity", "super-productivity/super-productivity") }))?.upstream,
-    ).toBe("super-productivity/super-productivity");
+    expect(toFound(pull())?.item.draft).toBe(false);
+    expect(toFound(pull({ isDraft: true }))?.item.draft).toBe(true);
+    const fork = repository("davidvornholt/super-productivity", "super-productivity/super-productivity");
+    expect(toFound(pull({ isDraft: true, repository: fork }))).toMatchObject({ item: { draft: false, upstream: false }, upstream: fork.parent?.nameWithOwner });
     expect(toFound(pull({ author: user("someone") }))).toBeUndefined();
   });
 
@@ -72,7 +72,7 @@ describe("toFound", () => {
       isDraft: true,
     };
     expect(toFound(pull(fields))).toEqual({
-      item: expect.objectContaining({ kind: "pr", home: "davidvornholt/super-productivity", conflict: false, failing: false }),
+      item: expect.objectContaining({ kind: "pr", home: "davidvornholt/super-productivity", conflict: false, failing: false, draft: false, upstream: true }),
       upstream: "super-productivity/super-productivity",
     });
     expect(toFound(pull({ ...fields, author: user("someone") }))).toBeUndefined();
